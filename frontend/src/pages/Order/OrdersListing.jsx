@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { currentConfig } from "../../config";
-const API_URL = currentConfig.API_URL;
-import axios from "axios";
+import { orderService } from "../../services";
 import {
   Package,
   Search,
@@ -28,14 +26,11 @@ export default function OrderListing() {
       try {
         setIsLoading(true);
 
-        const response = await axios.get(`${API_URL}/get-all-orders`, {
-          withCredentials: true,
-        });
-        console.log("response", response);
+        const data = await orderService.getAllOrders();
 
         // Safe extraction matching your exact backend key structure ("orders")
-        if (response.data && Array.isArray(response.data.orders)) {
-          setOrdersDatabase(response.data.orders);
+        if (data && Array.isArray(data.orders)) {
+          setOrdersDatabase(data.orders);
         } else {
           setOrdersDatabase([]);
         }

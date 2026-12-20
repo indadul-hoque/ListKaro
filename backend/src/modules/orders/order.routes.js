@@ -1,0 +1,17 @@
+import express from "express";
+import { verifyToken } from "../../middlewares/auth.middleware.js";
+import {
+  placeOrder,
+  getAllOrders,
+  getOrderById,
+  cancleOrder,
+} from "./order.controller.js";
+
+const router = express.Router();
+
+router.post("/order", verifyToken, placeOrder);
+router.put("/cancel-order/:orderId", verifyToken, cancleOrder);
+router.get("/get-all-orders", verifyToken, getAllOrders);
+router.get("/get-order-by-id/:orderId", verifyToken, getOrderById);
+
+export default router;

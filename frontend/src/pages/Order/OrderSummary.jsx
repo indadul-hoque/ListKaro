@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import axios from "axios";
 import toast from "react-hot-toast";
-import { currentConfig } from "../../config";
-import { REACT_APP_RAZORPAY_KEY_ID } from "../../rozorPay";
+import { orderService } from "../../services";
+import { getApiErrorMessage } from "../../api/errorHandler";
+import { currentConfig } from "../../config/env";
 import {
   ShoppingBag,
   Truck,
@@ -19,9 +19,14 @@ import {
   Trash2,
 } from "lucide-react";
 
-const API_URL = currentConfig.API_URL;
-
 const OrderSummary = () => {
+  // Local state
+  const [addresses, setAddresses] = useState([]);
+  const [selectedAddressId, setSelectedAddressId] = useState(null);
+  const [showNewAddressForm, setShowNewAddressForm] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [paymentMode, setPaymentMode] = useState("cashOnDelivery");
   const { state } = useLocation();
   const navigate = useNavigate();
 
@@ -43,17 +48,10 @@ const OrderSummary = () => {
     return state?.cartItems || [];
   }, [state]);
 
+  // Calculate total amount of cart items
   const totalAmount = useMemo(() => {
     return cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   }, [cartItems]);
-
-  // Local state
-  const [addresses, setAddresses] = useState([]);
-  const [selectedAddressId, setSelectedAddressId] = useState(null);
-  const [showNewAddressForm, setShowNewAddressForm] = useState(false);
-  const [editingAddressId, setEditingAddressId] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [paymentMode, setPaymentMode] = useState("cashOnDelivery");
 
   // Normalized field structures matching Backend requirements
   const [formData, setFormData] = useState({
@@ -64,28 +62,18 @@ const OrderSummary = () => {
     phoneNumber: "",
   });
 
-  // Global Config for Cookie Authentication
-  const axiosConfig = {
-    withCredentials: true,
-  };
-
   // Fetch all addresses
   useEffect(() => {
     const fetchAddresses = async () => {
       try {
-        const response = await axios.get(
-          `${API_URL}/get-all-address`,
-          axiosConfig,
-        );
-        if (response.data?.addresses) {
-          setAddresses(response.data.addresses);
+        const data = await orderService.getAllAddresses();
+        if (data?.addresses) {
+          setAddresses(data.addresses);
         }
       } catch (error) {
         console.error("Error fetching addresses:", error);
         if (error.response?.status !== 404) {
-          toast.error(
-            error.response?.data?.message || "Failed to fetch addresses",
-          );
+          toast.error(getApiErrorMessage(error, "Failed to fetch addresses"));
         }
       }
     };
@@ -137,7 +125,7 @@ const OrderSummary = () => {
   const handleDeleteAddress = async (e, addressId) => {
     e.stopPropagation();
     try {
-      await axios.delete(`${API_URL}/delete-address/${addressId}`, axiosConfig);
+      await orderService.deleteAddress(addressId);
 
       setAddresses(addresses.filter((addr) => addr._id !== addressId));
       if (selectedAddressId === addressId) {
@@ -153,7 +141,7 @@ const OrderSummary = () => {
       toast.success("Address deleted successfully!");
     } catch (error) {
       console.error("Delete address error:", error);
-      toast.error(error.response?.data?.message || "Failed to delete address.");
+      toast.error(getApiErrorMessage(error, "Failed to delete address."));
     }
   };
 
@@ -183,14 +171,10 @@ const OrderSummary = () => {
 
     try {
       if (editingAddressId) {
-        const response = await axios.put(
-          `${API_URL}/update-address/${editingAddressId}`,
-          formData,
-          axiosConfig,
-        );
+        const data = await orderService.updateAddress(editingAddressId, formData);
 
         // Defensive check: validation of proper payload data architecture
-        const updatedAddress = response.data?.address || response.data;
+        const updatedAddress = data?.address || data;
         if (!updatedAddress || (!updatedAddress._id && !updatedAddress.id)) {
           throw new Error(
             "Invalid response format from database rewrite updates.",
@@ -207,16 +191,10 @@ const OrderSummary = () => {
         toast.success("Address updated successfully!");
         setShowNewAddressForm(false);
       } else {
-        console.log("api is calling...........");
-        const response = await axios.post(
-          `${API_URL}/save-address`,
-          formData,
-          axiosConfig,
-        );
-        console.log(response);
+        const data = await orderService.saveAddress(formData);
+
         // Fallback checks to see if backend sends database object under data root or data.address
-        const newAddress =
-          response.data?.address || response.data?.newAddress || response.data;
+        const newAddress = data?.address || data?.newAddress || data;
 
         if (!newAddress || (!newAddress._id && !newAddress.id)) {
           throw new Error(
@@ -231,11 +209,7 @@ const OrderSummary = () => {
       }
     } catch (error) {
       console.error("Submit address validation failure:", error);
-      toast.error(
-        error.response?.data?.message ||
-          error.message ||
-          "Failed to save address.",
-      );
+      toast.error(getApiErrorMessage(error, "Failed to save address."));
     }
   };
 
@@ -259,7 +233,7 @@ const OrderSummary = () => {
       ...extraPaymentData,
     };
 
-    return await axios.post(`${API_URL}/order`, payload, axiosConfig);
+    return await orderService.placeOrder(payload);
   };
 
   const handleCODOrder = async () => {
@@ -277,7 +251,7 @@ const OrderSummary = () => {
     } catch (err) {
       console.error("COD order error:", err);
       toast.error(
-        "Something went wrong: " + (err.response?.data?.message || err.message),
+        "Something went wrong: " + getApiErrorMessage(err, err.message),
       );
     } finally {
       setSubmitting(false);
@@ -287,17 +261,11 @@ const OrderSummary = () => {
   const handleOnlinePayment = async () => {
     setSubmitting(true);
     try {
-      const paymentResponse = await axios.post(
-        `${API_URL}/payment`,
-        { price: totalAmount },
-        axiosConfig,
-      );
-
-      const razorpayOrder = paymentResponse.data;
+      const razorpayOrder = await orderService.createRazorpayOrder(totalAmount);
       setSubmitting(false);
 
       const options = {
-        key: REACT_APP_RAZORPAY_KEY_ID,
+        key: currentConfig.RAZORPAY_KEY_ID,
         amount: razorpayOrder.amount,
         currency: razorpayOrder.currency,
         name: "ListKaro",

@@ -1,4 +1,6 @@
 import React, { useState } from "react";
+import { orderService } from "../../services";
+import { getApiErrorMessage } from "../../api/errorHandler";
 
 export default function Newsletter() {
   const [email, setEmail] = useState("");
@@ -12,13 +14,12 @@ export default function Newsletter() {
       return;
     }
     try {
-      const res = await axios.post("http://localhost:5000/api/subscribe", {
-        email,
-      });
-      alert(res.data.message);
+      const data = await orderService.subscribeNewsletter(email);
+      alert(data.message);
+      setIsSubscribed(true);
       setEmail("");
     } catch (err) {
-      alert(err.response?.data?.message || "Failed! Something went wrong.");
+      alert(getApiErrorMessage(err, "Failed! Something went wrong."));
     }
   };
 

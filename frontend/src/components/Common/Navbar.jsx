@@ -78,9 +78,10 @@ export default function Navbar() {
   const [showPromo, setShowPromo] = useState(true);
 
   const { user, logout, isAuthenticated } = useAuthStore();
-  const { getCartCount } = useCartStore();
+  const { getCartCount, getTotalCartPrice } = useCartStore();
   const navigate = useNavigate();
   const cartCount = isAuthenticated ? getCartCount() : 0;
+  const cartTotal = isAuthenticated ? getTotalCartPrice() : 0;
   const location = useLocation();
 
   const userDropdownRef = useRef(null);
@@ -219,7 +220,7 @@ export default function Navbar() {
               <Link to="/" className="flex items-center gap-3">
                 <div className="w-12 h-12 bg-gradient-to-br from-emerald-400 to-emerald-500 rounded-2xl flex items-center justify-center shadow-lg shadow-emerald-500/20">
                   <span className="text-white font-black text-xl tracking-tighter">
-                    LK
+                    <img src="/siteLogo.png" alt="logo" />
                   </span>
                 </div>
                 <div className="flex flex-col leading-tight hidden sm:flex">
@@ -318,7 +319,7 @@ export default function Navbar() {
                   </span>
                 </div>
                 <span className="font-bold text-gray-800 dark:text-white text-xs mt-0.5">
-                  ₹0.00
+                  ₹{cartTotal}
                 </span>
               </Link>
 
@@ -427,6 +428,7 @@ export default function Navbar() {
         </nav>
 
         {/* Dynamic Static Categorization Row for Desktop views */}
+        {/*
         <div className="hidden md:block border-b border-gray-800/50 py-2 bg-[#070d19] transition-all duration-300">
           <div className="max-w-4xl mx-auto border border-gray-800/80 rounded-xl bg-[#0b1426] p-1.5 flex items-center justify-around shadow-sm">
             {CATEGORIES.map((cat, idx) => {
@@ -469,6 +471,7 @@ export default function Navbar() {
             })}
           </div>
         </div>
+        */}
 
         {/* Mobile Responsive Drawer Menu Bar */}
         {showSidebar && (

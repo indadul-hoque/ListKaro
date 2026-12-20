@@ -11,11 +11,10 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import axios from "axios";
-import { currentConfig } from "../../config.js";
+import { authService, orderService } from "../../services";
+import { useAuthStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorHandler";
 import toast from "react-hot-toast";
-
-const API_URL = currentConfig.API_URL;
 
 export default function Profile() {
   const [activeTab, setActiveTab] = useState("profile");
@@ -39,10 +38,8 @@ export default function Profile() {
   useEffect(() => {
     const fetchProfileData = async () => {
       try {
-        const response = await axios.get(`${API_URL}/auth/user-profile`, {
-          withCredentials: true,
-        });
-        setProfileData(response.data);
+        const data = await authService.getUserProfile();
+        setProfileData(data);
       } catch (error) {
         console.log(error);
       }
@@ -56,11 +53,8 @@ export default function Profile() {
       const fetchOrders = async () => {
         setLoadingOrders(true);
         try {
-          const res = await axios.get(`${API_URL}/get-all-orders`, {
-            withCredentials: true,
-          });
-          console.log(res);
-          setOrderHistory(res.data.orders || res.data);
+          const data = await orderService.getAllOrders();
+          setOrderHistory(data.orders || data);
         } catch (err) {
           console.error(err);
         } finally {
@@ -115,31 +109,19 @@ export default function Profile() {
 
     setIsUpdating(true);
     try {
-      const res = await axios.post(
-        `${API_URL}/auth/change-password`,
-        {
-          oldPassword,
-          newPassword,
-          confirmPassword,
-        },
-        {
-          withCredentials: true,
-        },
-      );
-      console.log(res);
-      if (res.status === 200) {
-        toast.success(res.data.message || "Password changed successfully!");
-        // Clear fields on success
-        setOldPassword("");
-        setNewPassword("");
-        setConfirmPassword("");
-      }
+      const data = await authService.changePassword({
+        oldPassword,
+        newPassword,
+        confirmPassword,
+      });
+      toast.success(data.message || "Password changed successfully!");
+      // Clear fields on success
+      setOldPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
     } catch (error) {
       console.log(error);
-      const errorMessage =
-        error.response?.data?.message ||
-        "Something went wrong. Please try again.";
-      toast.error(errorMessage);
+      toast.error(getApiErrorMessage(error));
     } finally {
       setIsUpdating(false);
     }
@@ -155,29 +137,15 @@ export default function Profile() {
 
     try {
       setIsDeleting(true);
-      const res = await axios.delete(`${API_URL}/auth/delete-user`, {
-        withCredentials: true,
-      });
-      console.log(res);
-      if (res.status === 200) {
-        toast.success(res.data.message || "Account deleted successfully!");
-      }
-      // logout the user
-      await axios.post(
-        `${API_URL}/auth/logout`,
-        {},
-        {
-          withCredentials: true,
-        },
-      );
+      const data = await authService.deleteUser();
+      toast.success(data.message || "Account deleted successfully!");
+      // logout the user and clear cookie/auth state
+      await useAuthStore.getState().logout();
       // redirect to login page
       window.location.href = "/login";
     } catch (error) {
       console.log(error);
-      const errorMessage =
-        error.response?.data?.message ||
-        "Something went wrong. Please try again.";
-      toast.error(errorMessage);
+      toast.error(getApiErrorMessage(error));
     } finally {
       setIsDeleting(false);
     }

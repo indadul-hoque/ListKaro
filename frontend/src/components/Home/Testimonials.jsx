@@ -112,7 +112,7 @@ export default function Testimonials() {
             <span className="inline-flex items-center gap-1.5 bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-3">
               Customer Feedback
             </span>
-            <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white tracking-tight mt-1 whitespace-nowrap">
+            <h2 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white tracking-tight mt-1 text-start whitespace-normal">
               Loved by Thousands of Households
             </h2>
           </div>

@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { currentConfig } from "../../config";
-const API_URL = currentConfig.API_URL;
-import axios from "axios";
+import { orderService } from "../../services";
+import { getApiErrorMessage } from "../../api/errorHandler";
 import {
   Truck,
   Package,
@@ -33,15 +32,10 @@ export default function TrackShipment() {
     try {
       setIsLoading(true);
 
-      const response = await axios.get(
-        `${API_URL}/get-order-by-id/${targetOrderId}`,
-        {
-          withCredentials: true,
-        },
-      );
+      const data = await orderService.getOrderById(targetOrderId);
 
-      if (response.data && response.data.order) {
-        setOrderData(response.data.order);
+      if (data && data.order) {
+        setOrderData(data.order);
       } else {
         setOrderData(null);
       }
@@ -62,16 +56,12 @@ export default function TrackShipment() {
     }
     try {
       setIsLoading(true);
-      const response = await axios.put(
-        `${API_URL}/cancel-order/${orderData._id}`,
-        {},
-        { withCredentials: true },
-      );
-      alert(response.data?.message || "Order cancelled successfully!");
+      const data = await orderService.cancelOrder(orderData._id);
+      alert(data?.message || "Order cancelled successfully!");
       fetchTrackerData(); // Refresh payload telemetry variables
     } catch (error) {
       console.error("Error cancelling order:", error);
-      alert(error.response?.data?.message || "Failed to cancel order.");
+      alert(getApiErrorMessage(error, "Failed to cancel order."));
     } finally {
       setIsLoading(false);
     }

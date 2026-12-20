@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import axios from "axios";
+import { productService } from "../../services";
+import { getApiErrorMessage } from "../../api/errorHandler";
 
 // All imports point to your single state file location
 import {
@@ -8,7 +9,6 @@ import {
   useProductStore,
   useAuthStore,
 } from "../../store/authStore";
-import { currentConfig } from "../../config"; // Matches your store's import path
 
 import toast from "react-hot-toast";
 import {
@@ -35,7 +35,7 @@ export default function ProductDetails() {
     fetchSingleProduct,
   } = useProductStore();
   const { addToCart } = useCartStore();
-  const { isAuthenticated, token: authStoreToken } = useAuthStore();
+  const { isAuthenticated } = useAuthStore();
 
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
@@ -91,7 +91,7 @@ export default function ProductDetails() {
     }
   };
 
-  // 3. Review Submissions via your established API_URL structure
+  // 3. Review Submissions via centralized productService
   const handleSubmitReview = async () => {
     if (!isAuthenticated) {
       toast.error("Please login to post a review.");
@@ -104,26 +104,14 @@ export default function ProductDetails() {
     }
     try {
       setSubmittingReview(true);
-      const activeToken = authStoreToken || localStorage.getItem("token");
-
-      // Uses currentConfig.API_URL exactly like your Zustand configuration
-      await axios.post(
-        `${currentConfig.API_URL}/products/submitReview/${product._id}`,
-        { rating, comment },
-        {
-          withCredentials: true,
-          headers: {
-            Authorization: `Bearer ${activeToken}`,
-          },
-        },
-      );
+      await productService.submitReview(product._id, { rating, comment });
       toast.success("Thank you for giving review 👍!");
       setRating(0);
       setComment("");
       fetchProduct(); // Sync interface changes back down
     } catch (error) {
       console.error("Error submitting review:", error);
-      toast.error(error.response?.data?.message || "Failed to submit review.");
+      toast.error(getApiErrorMessage(error, "Failed to submit review."));
     } finally {
       setSubmittingReview(false);
     }

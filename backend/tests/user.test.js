@@ -1,13 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
-import { signup } from '../controlers/user.controlers.js';
-import { User } from '../models/user.model.js';
-import { PendingUser } from '../models/pendingUser.model.js';
+import { signup } from '../src/modules/auth/auth.controller.js';
+import { User } from '../src/modules/auth/user.model.js';
+import { PendingUser } from '../src/modules/auth/pendingUser.model.js';
 import bcryptjs from 'bcryptjs';
 
-vi.mock('../models/user.model.js');
-vi.mock('../models/pendingUser.model.js');
+vi.mock('../src/modules/auth/user.model.js');
+vi.mock('../src/modules/auth/pendingUser.model.js');
 vi.mock('bcryptjs');
-vi.mock('../nodemailer/email.js', () => ({
+vi.mock('../src/services/email/email.service.js', () => ({
   sendVarificationEmail: vi.fn(),
   sendWelcomeEmail: vi.fn()
 }));

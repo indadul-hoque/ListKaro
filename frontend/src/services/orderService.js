@@ -1,0 +1,70 @@
+import axiosClient from "../api/axiosClient";
+
+const orderService = {
+  // Orders
+  placeOrder: async (payload) => {
+    return axiosClient.post("/order/order", payload);
+  },
+
+  getAllOrders: async () => {
+    const response = await axiosClient.get("/order/get-all-orders");
+    return response.data;
+  },
+
+  getOrderById: async (orderId) => {
+    const response = await axiosClient.get(`/order/get-order-by-id/${orderId}`);
+    return response.data;
+  },
+
+  cancelOrder: async (orderId) => {
+    const response = await axiosClient.put(`/order/cancel-order/${orderId}`, {});
+    return response.data;
+  },
+
+  // Delivery Addresses
+  getAllAddresses: async () => {
+    const response = await axiosClient.get("/address/get-all-address");
+    return response.data;
+  },
+
+  saveAddress: async (addressData) => {
+    const response = await axiosClient.post("/address/save-address", addressData);
+    return response.data;
+  },
+
+  updateAddress: async (addressId, addressData) => {
+    const response = await axiosClient.put(
+      `/address/update-address/${addressId}`,
+      addressData,
+    );
+    return response.data;
+  },
+
+  deleteAddress: async (addressId) => {
+    const response = await axiosClient.delete(
+      `/address/delete-address/${addressId}`,
+    );
+    return response.data;
+  },
+
+  // Payments & Notifications
+  createRazorpayOrder: async (price) => {
+    const response = await axiosClient.post("/payment/payment", { price });
+    return response.data;
+  },
+
+  sendConfirmationEmail: async (payload) => {
+    const response = await axiosClient.post(
+      "/order-email/sendconfirmationemail",
+      payload,
+    );
+    return response.data;
+  },
+
+  subscribeNewsletter: async (email) => {
+    const response = await axiosClient.post("/newsletter/subscribe", { email });
+    return response.data;
+  },
+};
+
+export default orderService;

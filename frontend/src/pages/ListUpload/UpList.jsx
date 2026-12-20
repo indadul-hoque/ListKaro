@@ -41,8 +41,7 @@ function UpList() {
   };
 
   const upload = async () => {
-    const token = localStorage.getItem("token");
-    if (!isAuthenticated || !token) {
+    if (!isAuthenticated) {
       toast.error("Please log in to upload product list.");
       navigate("/login");
       return;

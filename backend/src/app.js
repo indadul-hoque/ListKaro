@@ -1,0 +1,38 @@
+import express from "express";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import corsOptions from "./config/cors.config.js";
+import { env } from "./config/env.js";
+import apiRoutes from "./routes/index.js";
+import errorMiddleware from "./middlewares/error.middleware.js";
+
+const app = express();
+
+// Trust first proxy (Render, Railway, Nginx, etc.) so secure cookies work properly
+if (env.isProduction) {
+  app.set("trust proxy", 1);
+}
+
+app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
+
+app.use(express.json({ limit: "16kb" }));
+app.use(express.urlencoded({ extended: true, limit: "16kb" }));
+app.use(cookieParser());
+
+// Health check route (before error handler)
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    status: "Ok",
+    environment: env.nodeEnv,
+    uptime: process.uptime(),
+  });
+});
+
+// Unified API entry point
+app.use("/api", apiRoutes);
+
+// Global error handler (always last)
+app.use(errorMiddleware);
+
+export default app;

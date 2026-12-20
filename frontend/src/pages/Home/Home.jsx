@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import axios from "axios";
 import {
   ArrowRight,
   Truck,
@@ -60,26 +59,23 @@ const HERO_SLIDES = [
 function Home() {
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isAnimating, setIsAnimating] = useState(false);
-  const slideInterval = useRef(null);
+  const [isPaused, setIsPaused] = useState(false);
 
   // Auto-slide hero
   useEffect(() => {
-    slideInterval.current = setInterval(() => {
+    if (isPaused) return;
+    const timer = setInterval(() => {
       setCurrentSlide((prev) => (prev + 1) % HERO_SLIDES.length);
     }, 5000);
-    return () => clearInterval(slideInterval.current);
-  }, []);
+    return () => clearInterval(timer);
+  }, [isPaused, currentSlide]);
 
   // handle slide
   const goToSlide = (index) => {
-    if (isAnimating) return;
+    if (isAnimating || index === currentSlide) return;
     setIsAnimating(true);
     setCurrentSlide(index);
-    clearInterval(slideInterval.current);
-    slideInterval.current = setInterval(() => {
-      setCurrentSlide((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 5000);
-    setTimeout(() => setIsAnimating(false), 600);
+    setTimeout(() => setIsAnimating(false), 700);
   };
 
   // handle slide navigation
@@ -90,85 +86,91 @@ function Home() {
   return (
     <div className="min-h-screen font-sans transition-colors duration-300">
       {/* ========== HERO SECTION ========== */}
-      <section className="relative h-[500px] md:h-[650px] overflow-hidden bg-slate-950">
-        <div className="relative w-full h-full">
-          {HERO_SLIDES.map((slide, idx) => (
-            <div
-              key={idx}
-              className={`absolute inset-0 transition-opacity duration-1000 ease-in-out ${
-                idx === currentSlide ? "opacity-100 z-10" : "opacity-0 z-0"
-              }`}
-            >
-              <img
-                src={slide.img}
-                alt=""
-                className="w-full h-full object-cover transform scale-105 transition-transform duration-[5000ms] ease-out object-center"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/40 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 top-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col justify-center text-white z-20">
-                <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-bold uppercase tracking-widest w-max mb-3 backdrop-blur-md">
-                  <Sparkles size={14} /> Express Supermarket Delivery
-                </span>
-                <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight whitespace-pre-line leading-tight drop-shadow-sm">
-                  {slide.title}
-                </h1>
-                <p className="mt-4 text-base sm:text-lg md:text-xl text-slate-200 max-w-md drop-shadow">
-                  {slide.subtitle}
-                </p>
-                <div className="mt-8 flex items-center gap-4">
-                  <Link
-                    to={slide.link}
-                    className="inline-flex items-center justify-center gap-2 px-6 h-11 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold rounded-xl text-xs tracking-wide transition-all duration-300 transform active:scale-[0.98] shadow-[0_4px_20px_rgba(6,182,212,0.25)]"
-                  >
-                    {slide.cta} <ArrowRight size={14} />
-                  </Link>
-                  <Link
-                    to="/uploadlist"
-                    className="inline-flex items-center justify-center gap-2 px-6 h-11 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold rounded-xl text-xs tracking-wide backdrop-blur-md transition-all duration-300"
-                  >
-                    Upload List <Upload size={14} />
-                  </Link>
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6">
+        <div
+          className="relative h-[440px] sm:h-[500px] md:h-[580px] rounded-2xl sm:rounded-3xl overflow-hidden bg-slate-950 shadow-2xl border border-slate-800/60"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+        >
+          <div
+            className="flex w-full h-full transition-transform duration-700 ease-in-out will-change-transform"
+            style={{ transform: `translateX(-${currentSlide * 100}%)` }}
+          >
+            {HERO_SLIDES.map((slide, idx) => (
+              <div key={idx} className="relative w-full h-full shrink-0 overflow-hidden">
+                <img
+                  src={slide.img}
+                  alt={slide.title.replace("\n", " ")}
+                  className={`w-full h-full object-cover object-center transition-transform duration-[5000ms] ease-out ${
+                    idx === currentSlide ? "scale-105" : "scale-100"
+                  }`}
+                />
+                <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/45 to-transparent" />
+                <div className="absolute inset-0 px-14 sm:px-16 lg:px-20 flex flex-col justify-center text-white z-20">
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-bold uppercase tracking-widest w-max mb-3 backdrop-blur-md">
+                    <Sparkles size={14} /> Express Supermarket Delivery
+                  </span>
+                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight whitespace-pre-line leading-tight drop-shadow-sm">
+                    {slide.title}
+                  </h1>
+                  <p className="mt-4 text-sm sm:text-lg md:text-xl text-slate-200 max-w-md drop-shadow">
+                    {slide.subtitle}
+                  </p>
+                  <div className="mt-8 flex flex-wrap items-center gap-4">
+                    <Link
+                      to={slide.link}
+                      className="inline-flex items-center justify-center gap-2 px-6 h-11 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold rounded-xl text-xs tracking-wide transition-all duration-300 transform active:scale-[0.98] shadow-[0_4px_20px_rgba(6,182,212,0.25)]"
+                    >
+                      {slide.cta} <ArrowRight size={14} />
+                    </Link>
+                    <Link
+                      to="/uploadlist"
+                      className="inline-flex items-center justify-center gap-2 px-6 h-11 bg-white/10 hover:bg-white/20 text-white border border-white/20 font-bold rounded-xl text-xs tracking-wide backdrop-blur-md transition-all duration-300"
+                    >
+                      Upload List <Upload size={14} />
+                    </Link>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
 
-        {/* Hero Navigation Arrows */}
-        <button
-          className="absolute left-4 top-1/2 -translate-y-1/2 z-30 p-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md text-white border border-white/10 transition-all cursor-pointer"
-          onClick={prevSlide}
-          aria-label="Previous slide"
-        >
-          <ChevronLeft size={22} />
-        </button>
-        <button
-          className="absolute right-4 top-1/2 -translate-y-1/2 z-30 p-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md text-white border border-white/10 transition-all cursor-pointer"
-          onClick={nextSlide}
-          aria-label="Next slide"
-        >
-          <ChevronRight size={22} />
-        </button>
+          {/* Hero Navigation Arrows */}
+          <button
+            className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 z-30 p-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md text-white border border-white/10 transition-all cursor-pointer"
+            onClick={prevSlide}
+            aria-label="Previous slide"
+          >
+            <ChevronLeft size={22} />
+          </button>
+          <button
+            className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 z-30 p-2.5 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md text-white border border-white/10 transition-all cursor-pointer"
+            onClick={nextSlide}
+            aria-label="Next slide"
+          >
+            <ChevronRight size={22} />
+          </button>
 
-        {/* Hero Dots */}
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex gap-2.5">
-          {HERO_SLIDES.map((_, idx) => (
-            <button
-              key={idx}
-              className={`w-2.5 h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
-                idx === currentSlide
-                  ? "bg-cyan-400 w-8"
-                  : "bg-white/40 hover:bg-white/60"
-              }`}
-              onClick={() => goToSlide(idx)}
-              aria-label={`Go to slide ${idx + 1}`}
-            />
-          ))}
+          {/* Hero Dots */}
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex gap-2.5">
+            {HERO_SLIDES.map((_, idx) => (
+              <button
+                key={idx}
+                className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
+                  idx === currentSlide
+                    ? "bg-cyan-400 w-8"
+                    : "w-2.5 bg-white/40 hover:bg-white/60"
+                }`}
+                onClick={() => goToSlide(idx)}
+                aria-label={`Go to slide ${idx + 1}`}
+              />
+            ))}
+          </div>
         </div>
       </section>
 
       {/* ========== FEATURES BAR ========== */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-16 relative z-30 mb-16">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-8 relative z-30 mb-16">
         <div className="bg-gray-900 rounded-2xl shadow-xl border border-slate-100 dark:border-slate-700/50 p-6 md:p-8 grid grid-cols-2 lg:grid-cols-4 gap-6 md:gap-8">
           <div className="flex items-start sm:items-center gap-4">
             <div className="p-3 bg-cyan-50 dark:bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 rounded-xl">

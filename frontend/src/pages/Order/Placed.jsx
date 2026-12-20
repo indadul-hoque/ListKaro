@@ -1,7 +1,7 @@
 import { useLocation, Link } from "react-router-dom";
 import React, { useEffect, useRef } from "react";
 import html2pdf from "html2pdf.js";
-import { DEPLOYMENT_URL, LOCAL_URL } from "../../deploy-backend-url";
+import { orderService } from "../../services";
 
 const Placed = () => {
   const { state } = useLocation();
@@ -22,33 +22,17 @@ const Placed = () => {
   useEffect(() => {
     const sendConfirmationEmail = async () => {
       try {
-        const response = await fetch(
-          `${DEPLOYMENT_URL}/api/sendconfirmationemail`,
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              to: customerDetails.email,
-              name: customerDetails.name,
-              items: cartItems,
-              total: totalAmount,
-              address: customerDetails.address,
-              zip: customerDetails.zip,
-              email: customerDetails.email,
-              phone: customerDetails.phone,
-            }),
-          },
-        );
-
-        const result = await response.json();
-        if (response.ok) {
-          console.log("Email sent successfully!");
-          localStorage.setItem("emailSent", "true");
-        } else {
-          console.error("Failed to send email:", result.message);
-        }
+        await orderService.sendConfirmationEmail({
+          to: customerDetails.email,
+          name: customerDetails.name,
+          items: cartItems,
+          total: totalAmount,
+          address: customerDetails.address,
+          zip: customerDetails.zip,
+          email: customerDetails.email,
+          phone: customerDetails.phone,
+        });
+        localStorage.setItem("emailSent", "true");
       } catch (error) {
         console.error("Error sending email:", error);
       }
