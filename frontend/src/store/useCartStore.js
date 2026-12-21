@@ -11,7 +11,8 @@ export const useCartStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const data = await cartService.addToCart({ productId, quantity });
-      set({ cartItems: data.data, loading: false });
+      set({ cartItems: data.data || [], loading: false });
+      return data;
     } catch (error) {
       set({
         error: getApiErrorMessage(error, "Failed to add to cart"),
@@ -25,7 +26,7 @@ export const useCartStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const data = await cartService.getUserCart();
-      set({ cartItems: data.data, loading: false });
+      set({ cartItems: data.data || [], loading: false });
     } catch (error) {
       set({
         error: getApiErrorMessage(error, "Failed to load cart items"),
@@ -34,21 +35,42 @@ export const useCartStore = create((set, get) => ({
     }
   },
 
-  updateQuantity: (productId, newQuantity) => {
+  updateQuantity: async (productId, newQuantity) => {
+    const previousItems = get().cartItems;
+    // Optimistic UI update
     set((state) => ({
-      cartItems: state.cartItems.map((item) =>
-        item._id === productId ? { ...item, quantity: newQuantity } : item,
-      ),
+      cartItems:
+        newQuantity <= 0
+          ? state.cartItems.filter((item) => item._id !== productId)
+          : state.cartItems.map((item) =>
+              item._id === productId
+                ? { ...item, quantity: newQuantity }
+                : item,
+            ),
     }));
+
+    try {
+      const data = await cartService.updateCartQuantity(productId, newQuantity);
+      set({ cartItems: data.data || [] });
+      return data;
+    } catch (error) {
+      set({ cartItems: previousItems });
+      throw error;
+    }
   },
 
   removeItem: async (productId) => {
+    const previousItems = get().cartItems;
+    set((state) => ({
+      cartItems: state.cartItems.filter((item) => item._id !== productId),
+    }));
     try {
-      await cartService.removeFromCart(productId);
-      set((state) => ({
-        cartItems: state.cartItems.filter((item) => item._id !== productId),
-      }));
+      const data = await cartService.removeFromCart(productId);
+      if (Array.isArray(data?.data)) {
+        set({ cartItems: data.data });
+      }
     } catch (error) {
+      set({ cartItems: previousItems });
       console.error("Failed to remove item:", getApiErrorMessage(error));
     }
   },
@@ -57,7 +79,8 @@ export const useCartStore = create((set, get) => ({
 
   getTotalCartPrice: () =>
     get().cartItems.reduce(
-      (total, item) => total + item.price * item.quantity,
+      (total, item) =>
+        total + (Number(item.price) || 0) * (Number(item.quantity) || 0),
       0,
     ),
 }));

@@ -94,21 +94,141 @@ export const searchProductsByKeyword = asyncHandler(async (req, res, next) => {
   });
 });
 
-export const getAllProducts = async (req, res, next) => {
-  try {
-    const products = await Product.find();
-    if (!products) {
-      return next(new AppError("Products not found", 404));
-    }
-    res.status(200).json({
-      success: true,
-      message: "Products found successfully.",
-      data: products,
-    });
-  } catch (error) {
-    next(error);
-  }
+const escapeRegex = (str) =>
+  String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const SORT_OPTIONS = {
+  featured: { ratings: -1, noOfReviews: -1, createdAt: -1 },
+  popular: { noOfReviews: -1, ratings: -1, createdAt: -1 },
+  rating_desc: { ratings: -1, noOfReviews: -1 },
+  price_asc: { price: 1, _id: 1 },
+  price_desc: { price: -1, _id: 1 },
+  newest: { createdAt: -1, _id: -1 },
 };
+
+export const getAllProducts = asyncHandler(async (req, res) => {
+  const {
+    search,
+    keyword,
+    category,
+    minPrice,
+    maxPrice,
+    minRating,
+    inStock,
+    sort = "featured",
+    page,
+    limit,
+  } = req.query;
+
+  const baseFilter = {};
+  const searchTerm = (search || keyword || "").trim();
+  if (searchTerm) {
+    const safeRegex = { $regex: escapeRegex(searchTerm), $options: "i" };
+    baseFilter.$or = [
+      { name: safeRegex },
+      { description: safeRegex },
+      { category: safeRegex },
+    ];
+  }
+
+  const parsedMinPrice = Number(minPrice);
+  const parsedMaxPrice = Number(maxPrice);
+  if (
+    (minPrice !== undefined && minPrice !== "" && !Number.isNaN(parsedMinPrice)) ||
+    (maxPrice !== undefined && maxPrice !== "" && !Number.isNaN(parsedMaxPrice))
+  ) {
+    baseFilter.price = {};
+    if (minPrice !== undefined && minPrice !== "" && !Number.isNaN(parsedMinPrice)) {
+      baseFilter.price.$gte = Math.max(0, parsedMinPrice);
+    }
+    if (maxPrice !== undefined && maxPrice !== "" && !Number.isNaN(parsedMaxPrice)) {
+      baseFilter.price.$lte = Math.max(0, parsedMaxPrice);
+    }
+  }
+
+  const parsedMinRating = Number(minRating);
+  if (minRating !== undefined && minRating !== "" && !Number.isNaN(parsedMinRating) && parsedMinRating > 0) {
+    baseFilter.ratings = { $gte: parsedMinRating };
+  }
+
+  if (inStock === "true") {
+    baseFilter.stock = { $gt: 0 };
+  }
+
+  const productFilter = { ...baseFilter };
+  if (category && category.trim() !== "" && category.trim().toLowerCase() !== "all") {
+    productFilter.category = {
+      $regex: `^${escapeRegex(category.trim())}$`,
+      $options: "i",
+    };
+  }
+
+  const isPaginated = page !== undefined || limit !== undefined;
+  const currentPage = Math.max(1, parseInt(page, 10) || 1);
+  const perPage = Math.min(48, Math.max(1, parseInt(limit, 10) || 12));
+  const sortCriteria = SORT_OPTIONS[sort] || SORT_OPTIONS.featured;
+
+  const productsQuery = Product.find(productFilter).sort(sortCriteria).lean();
+  if (isPaginated) {
+    productsQuery.skip((currentPage - 1) * perPage).limit(perPage);
+  }
+
+  const [products, total, categoryFacets, priceStats] = await Promise.all([
+    productsQuery,
+    Product.countDocuments(productFilter),
+    Product.aggregate([
+      { $match: baseFilter },
+      {
+        $group: {
+          _id: { $toLower: { $ifNull: ["$category", "others"] } },
+          name: { $first: { $ifNull: ["$category", "Others"] } },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { count: -1, name: 1 } },
+    ]),
+    Product.aggregate([
+      {
+        $group: {
+          _id: null,
+          min: { $min: "$price" },
+          max: { $max: "$price" },
+          totalAll: { $sum: 1 },
+        },
+      },
+    ]),
+  ]);
+
+  const totalPages = isPaginated ? Math.max(1, Math.ceil(total / perPage)) : 1;
+  const stats = priceStats[0] || { min: 0, max: 0, totalAll: total };
+
+  res.status(200).json({
+    success: true,
+    message: "Products found successfully.",
+    data: products,
+    pagination: {
+      total,
+      page: isPaginated ? currentPage : 1,
+      limit: isPaginated ? perPage : total || products.length,
+      totalPages,
+      hasNextPage: isPaginated && currentPage < totalPages,
+      hasPrevPage: isPaginated && currentPage > 1,
+    },
+    facets: {
+      totalAll: stats.totalAll,
+      totalMatchingWithoutCategory: categoryFacets.reduce((sum, c) => sum + c.count, 0),
+      priceRange: {
+        min: Math.floor(stats.min || 0),
+        max: Math.ceil(stats.max || 0),
+      },
+      categories: categoryFacets.map((c) => ({
+        name: c.name,
+        slug: c._id,
+        count: c.count,
+      })),
+    },
+  });
+});
 
 export const updateProduct = async (req, res, next) => {
   try {

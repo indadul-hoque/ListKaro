@@ -17,6 +17,13 @@ const cartService = {
     return response.data;
   },
 
+  updateCartQuantity: async (productId, quantity) => {
+    const response = await axiosClient.patch(`/cart/user-cart/${productId}`, {
+      quantity,
+    });
+    return response.data;
+  },
+
   removeFromCart: async (productId) => {
     const response = await axiosClient.delete(`/cart/user-cart/${productId}`);
     return response.data;

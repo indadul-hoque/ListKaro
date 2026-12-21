@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { orderService } from "../../services";
+import { useCartStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorHandler";
 import { currentConfig } from "../../config/env";
 import {
@@ -29,6 +30,7 @@ const OrderSummary = () => {
   const [paymentMode, setPaymentMode] = useState("cashOnDelivery");
   const { state } = useLocation();
   const navigate = useNavigate();
+  const { fetchCartItems } = useCartStore();
 
   // cart items from state
   const cartItems = useMemo(() => {
@@ -215,17 +217,17 @@ const OrderSummary = () => {
 
   const saveOrderToDatabase = async (extraPaymentData = {}) => {
     const mappedItems = cartItems.map((item) => ({
-      _id: String(item._id || item.productId || ""),
+      _id: String(item._id || item.productId?._id || item.productId || ""),
       quantity: Number(item.quantity) || 1,
     }));
 
     const payload = {
       customerDetails: {
-        name: formData.fullName,
-        address: formData.deliveryAddress,
-        zip: formData.pin,
-        email: formData.email,
-        phone: formData.phoneNumber,
+        name: String(formData.fullName || "").trim(),
+        address: String(formData.deliveryAddress || "").trim(),
+        zip: String(formData.pin || "").trim(),
+        email: String(formData.email || "").trim(),
+        phone: String(formData.phoneNumber || "").trim(),
       },
       cartItems: mappedItems,
       totalAmount,
@@ -241,6 +243,7 @@ const OrderSummary = () => {
     try {
       const response = await saveOrderToDatabase();
       if (response.status === 201 || response.status === 200) {
+        await fetchCartItems();
         toast.success("Order placed! Pay on delivery.");
         navigate("/orderplaced", {
           state: { customerDetails: formData, cartItems, totalAmount },
@@ -280,6 +283,7 @@ const OrderSummary = () => {
             });
 
             if (res.status === 201 || res.status === 200) {
+              await fetchCartItems();
               toast.success("Payment successful! Order placed.");
               navigate("/orderplaced", {
                 state: { customerDetails: formData, cartItems, totalAmount },
@@ -289,7 +293,12 @@ const OrderSummary = () => {
             }
           } catch (err) {
             console.error("Order save error after payment:", err);
-            toast.error("Payment done but order save failed. Contact support.");
+            toast.error(
+              getApiErrorMessage(
+                err,
+                "Payment done but order save failed. Contact support.",
+              ),
+            );
           }
         },
         prefill: {

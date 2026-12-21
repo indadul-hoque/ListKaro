@@ -3,7 +3,7 @@ import axiosClient from "../api/axiosClient";
 const orderService = {
   // Orders
   placeOrder: async (payload) => {
-    return axiosClient.post("/order/order", payload);
+    return axiosClient.post("/order", payload);
   },
 
   getAllOrders: async () => {
@@ -17,7 +17,10 @@ const orderService = {
   },
 
   cancelOrder: async (orderId) => {
-    const response = await axiosClient.put(`/order/cancel-order/${orderId}`, {});
+    const response = await axiosClient.put(
+      `/order/cancel-order/${orderId}`,
+      {},
+    );
     return response.data;
   },
 
@@ -28,7 +31,10 @@ const orderService = {
   },
 
   saveAddress: async (addressData) => {
-    const response = await axiosClient.post("/address/save-address", addressData);
+    const response = await axiosClient.post(
+      "/address/save-address",
+      addressData,
+    );
     return response.data;
   },
 

@@ -3,18 +3,18 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 const CATEGORIES = [
-  { name: "Fruits", img: "/images/fruits.jpg", link: "/Fruits" },
-  { name: "Vegetables", img: "/images/vege.jpg", link: "/vegetables" },
-  { name: "Dairy", img: "/images/c3.jpg", link: "/dairy-products" },
-  { name: "Meat", img: "/images/meat.jpg", link: "/meat" },
-  { name: "Snacks", img: "/images/snacks.jpg", link: "/snacks" },
-  { name: "Drinks", img: "/images/drink.jpg", link: "/beverages" },
-  { name: "Frozen", img: "/images/frozen.jpg", link: "/frozen" },
-  { name: "Sweets", img: "/images/sweet.jpg", link: "/sweets" },
-  { name: "Canned", img: "/images/canned.jpg", link: "/canned-products" },
-  { name: "Bakery", img: "/images/cake.jpg", link: "/bakery" },
-  { name: "Rice & Grains", img: "/images/rice.jpg", link: "/rice" },
-  { name: "Biscuits", img: "/images/biscuit.jpg", link: "/biscuits" },
+  { name: "Fruits", img: "/images/fruits.jpg", link: "/products?category=fruits" },
+  { name: "Vegetables", img: "/images/vege.jpg", link: "/products?category=vegetables" },
+  { name: "Dairy", img: "/images/c3.jpg", link: "/products?category=dairy" },
+  { name: "Meat", img: "/images/meat.jpg", link: "/products?category=meat" },
+  { name: "Snacks", img: "/images/snacks.jpg", link: "/products?category=snacks" },
+  { name: "Drinks", img: "/images/drink.jpg", link: "/products?category=beverages" },
+  { name: "Frozen", img: "/images/frozen.jpg", link: "/products?category=frozen" },
+  { name: "Sweets", img: "/images/sweet.jpg", link: "/products?category=sweets" },
+  { name: "Canned", img: "/images/canned.jpg", link: "/products?category=canned" },
+  { name: "Bakery", img: "/images/cake.jpg", link: "/products?category=bakery" },
+  { name: "Rice & Grains", img: "/images/rice.jpg", link: "/products?category=rice" },
+  { name: "Biscuits", img: "/images/biscuit.jpg", link: "/products?category=biscuits" },
 ];
 
 export default function CategoriesSection() {

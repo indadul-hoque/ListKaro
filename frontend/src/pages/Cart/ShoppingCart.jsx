@@ -1,6 +1,7 @@
 import React, { useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useCartStore, useAuthStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorHandler";
 import toast from "react-hot-toast";
 import {
   Trash2,
@@ -33,13 +34,21 @@ const ShoppingCart = () => {
     }
   }, [isAuthenticated]);
 
-  const handleIncreaseQuantity = (productId, currentQuantity) => {
-    updateQuantity(productId, currentQuantity + 1);
+  const handleIncreaseQuantity = async (productId, currentQuantity) => {
+    try {
+      await updateQuantity(productId, currentQuantity + 1);
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, "Could not increase quantity"));
+    }
   };
 
-  const handleDecreaseQuantity = (productId, currentQuantity) => {
+  const handleDecreaseQuantity = async (productId, currentQuantity) => {
     if (currentQuantity > 1) {
-      updateQuantity(productId, currentQuantity - 1);
+      try {
+        await updateQuantity(productId, currentQuantity - 1);
+      } catch (err) {
+        toast.error(getApiErrorMessage(err, "Could not decrease quantity"));
+      }
     }
   };
 

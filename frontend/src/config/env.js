@@ -15,10 +15,12 @@ const envConfig = fallbackConfig[ENVIRONMENT] || fallbackConfig.development;
 export const currentConfig = {
   ENV: ENVIRONMENT,
   IS_PROD: ENVIRONMENT === "production",
-  API_URL: (import.meta.env.VITE_API_URL || envConfig.API_URL).replace(/\/+$/, ""),
+  API_URL: (import.meta.env.VITE_API_URL || envConfig.API_URL).replace(
+    /\/+$/,
+    "",
+  ),
   API_TIMEOUT: Number(import.meta.env.VITE_API_TIMEOUT) || 30000,
-  RAZORPAY_KEY_ID:
-    import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_sIWGak0qwRvULV",
+  RAZORPAY_KEY_ID: import.meta.env.VITE_RAZORPAY_KEY_ID,
 };
 
 export default currentConfig;
