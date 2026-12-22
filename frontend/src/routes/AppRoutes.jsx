@@ -21,6 +21,7 @@ const ResetPasswordPage = React.lazy(
 const Dashboard = React.lazy(() => import("../adminpanel/Dashboard"));
 const ShoppingCart = React.lazy(() => import("../pages/Cart/ShoppingCart"));
 const OrderSummary = React.lazy(() => import("../pages/Order/OrderSummary"));
+const Payment = React.lazy(() => import("../pages/Order/Payment"));
 const Placed = React.lazy(() => import("../pages/Order/Placed"));
 const OrderListing = React.lazy(() => import("../pages/Order/OrdersListing"));
 const TrackShipment = React.lazy(() => import("../pages/Order/TrackShipment"));
@@ -72,6 +73,14 @@ export default function AppRoutes() {
           element={
             <ProtectedRoute>
               <OrderSummary />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/payment"
+          element={
+            <ProtectedRoute>
+              <Payment />
             </ProtectedRoute>
           }
         />

@@ -36,7 +36,7 @@ export default function ProductCard({
   const [imgError, setImgError] = useState(false);
   const [mutating, setMutating] = useState(false);
 
-  const stock = Number(product.stock ?? 0);
+  const stock = Number(product.quantity?.value ?? 0);
   const isOutOfStock = stock <= 0;
   const isLowStock = stock > 0 && stock <= 5;
   const unitLabel = formatUnitLabel(product.quantity);
@@ -133,10 +133,7 @@ export default function ProductCard({
                 : "bg-slate-900/80 text-gray-300 border-gray-700/70 hover:text-rose-400"
             }`}
           >
-            <Heart
-              size={14}
-              className={isWishlisted ? "fill-current" : ""}
-            />
+            <Heart size={14} className={isWishlisted ? "fill-current" : ""} />
           </button>
 
           <button

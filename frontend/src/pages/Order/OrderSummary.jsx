@@ -1,15 +1,10 @@
-import React, { useState, useMemo, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useState, useMemo, useEffect } from "react";
+import { useLocation, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { orderService } from "../../services";
-import { useCartStore } from "../../store/authStore";
 import { getApiErrorMessage } from "../../api/errorHandler";
-import { currentConfig } from "../../config/env";
 import {
-  ShoppingBag,
   Truck,
-  CreditCard,
-  Loader2,
   MapPin,
   User,
   Phone,
@@ -18,21 +13,35 @@ import {
   Plus,
   Pencil,
   Trash2,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  ShieldCheck,
 } from "lucide-react";
+import CheckoutItemCard from "./components/CheckoutItemCard";
+
+const CHECKOUT_STORAGE_KEY = "listkaro_checkout";
+
+const readStoredCheckout = () => {
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 
 const OrderSummary = () => {
-  // Local state
   const [addresses, setAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [showNewAddressForm, setShowNewAddressForm] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [paymentMode, setPaymentMode] = useState("cashOnDelivery");
   const { state } = useLocation();
   const navigate = useNavigate();
-  const { fetchCartItems } = useCartStore();
 
-  // cart items from state
+  const storedCheckout = useMemo(() => readStoredCheckout(), []);
+
+  // cart items from state or sessionStorage fallback
   const cartItems = useMemo(() => {
     if (state?.product && state?.quantity) {
       return [
@@ -42,13 +51,23 @@ const OrderSummary = () => {
           price: state.product.price,
           image: state.product.image,
           category: state.product.category,
+          unitQuantity: state.product.quantity,
           description: state.product.description,
           quantity: state.quantity,
         },
       ];
     }
-    return state?.cartItems || [];
-  }, [state]);
+    if (Array.isArray(state?.cartItems) && state.cartItems.length > 0) {
+      return state.cartItems;
+    }
+    if (
+      Array.isArray(storedCheckout?.cartItems) &&
+      storedCheckout.cartItems.length > 0
+    ) {
+      return storedCheckout.cartItems;
+    }
+    return [];
+  }, [state, storedCheckout]);
 
   // Calculate total amount of cart items
   const totalAmount = useMemo(() => {
@@ -64,13 +83,30 @@ const OrderSummary = () => {
     phoneNumber: "",
   });
 
-  // Fetch all addresses
+  // Fetch all addresses and pre-select previously chosen address if returning from /payment
   useEffect(() => {
     const fetchAddresses = async () => {
       try {
         const data = await orderService.getAllAddresses();
         if (data?.addresses) {
           setAddresses(data.addresses);
+          const preferredId =
+            state?.selectedAddressId || storedCheckout?.selectedAddressId;
+          if (preferredId) {
+            const matched = data.addresses.find(
+              (a) => (a._id || a.id) === preferredId,
+            );
+            if (matched) {
+              setSelectedAddressId(matched._id || matched.id);
+              setFormData({
+                fullName: matched.fullName,
+                deliveryAddress: matched.deliveryAddress,
+                pin: matched.pin,
+                email: matched.email,
+                phoneNumber: matched.phoneNumber,
+              });
+            }
+          }
         }
       } catch (error) {
         console.error("Error fetching addresses:", error);
@@ -80,7 +116,7 @@ const OrderSummary = () => {
       }
     };
     fetchAddresses();
-  }, []);
+  }, [state?.selectedAddressId, storedCheckout?.selectedAddressId]);
 
   // Address handlers updated to use backend's MongoDB "_id"
   const handleSelectAddress = (addr) => {
@@ -215,114 +251,7 @@ const OrderSummary = () => {
     }
   };
 
-  const saveOrderToDatabase = async (extraPaymentData = {}) => {
-    const mappedItems = cartItems.map((item) => ({
-      _id: String(item._id || item.productId?._id || item.productId || ""),
-      quantity: Number(item.quantity) || 1,
-    }));
-
-    const payload = {
-      customerDetails: {
-        name: String(formData.fullName || "").trim(),
-        address: String(formData.deliveryAddress || "").trim(),
-        zip: String(formData.pin || "").trim(),
-        email: String(formData.email || "").trim(),
-        phone: String(formData.phoneNumber || "").trim(),
-      },
-      cartItems: mappedItems,
-      totalAmount,
-      paymentMode,
-      ...extraPaymentData,
-    };
-
-    return await orderService.placeOrder(payload);
-  };
-
-  const handleCODOrder = async () => {
-    setSubmitting(true);
-    try {
-      const response = await saveOrderToDatabase();
-      if (response.status === 201 || response.status === 200) {
-        await fetchCartItems();
-        toast.success("Order placed! Pay on delivery.");
-        navigate("/orderplaced", {
-          state: { customerDetails: formData, cartItems, totalAmount },
-        });
-      } else {
-        toast.error("Failed to place order: " + response.data?.message);
-      }
-    } catch (err) {
-      console.error("COD order error:", err);
-      toast.error(
-        "Something went wrong: " + getApiErrorMessage(err, err.message),
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleOnlinePayment = async () => {
-    setSubmitting(true);
-    try {
-      const razorpayOrder = await orderService.createRazorpayOrder(totalAmount);
-      setSubmitting(false);
-
-      const options = {
-        key: currentConfig.RAZORPAY_KEY_ID,
-        amount: razorpayOrder.amount,
-        currency: razorpayOrder.currency,
-        name: "ListKaro",
-        order_id: razorpayOrder.id,
-        description: "Order Payment",
-        handler: async function (rzpResponse) {
-          try {
-            const res = await saveOrderToDatabase({
-              razorpayOrderId: razorpayOrder.id,
-              razorpayPaymentId: rzpResponse.razorpay_payment_id,
-              razorpaySignature: rzpResponse.razorpay_signature,
-            });
-
-            if (res.status === 201 || res.status === 200) {
-              await fetchCartItems();
-              toast.success("Payment successful! Order placed.");
-              navigate("/orderplaced", {
-                state: { customerDetails: formData, cartItems, totalAmount },
-              });
-            } else {
-              toast.error("Order save failed: " + res.data?.message);
-            }
-          } catch (err) {
-            console.error("Order save error after payment:", err);
-            toast.error(
-              getApiErrorMessage(
-                err,
-                "Payment done but order save failed. Contact support.",
-              ),
-            );
-          }
-        },
-        prefill: {
-          name: formData.fullName || "",
-          email: formData.email || "",
-          contact: formData.phoneNumber || "",
-        },
-        notes: { address: formData.deliveryAddress || "" },
-        theme: { color: "#00b074" },
-      };
-
-      const rzp = new window.Razorpay(options);
-      rzp.open();
-    } catch (error) {
-      setSubmitting(false);
-      console.error("Payment init error:", error);
-      toast.error(
-        "Failed to initiate payment: " +
-          (error.response?.data?.error || error.message),
-      );
-    }
-  };
-
-  const handlePlaceOrder = () => {
+  const handleContinueToPayment = () => {
     if (!selectedAddressId || selectedAddressId === "new") {
       toast.error("Please save and select a delivery address first!");
       return;
@@ -332,20 +261,65 @@ const OrderSummary = () => {
       return;
     }
 
-    if (paymentMode === "cashOnDelivery") {
-      handleCODOrder();
-    } else {
-      handleOnlinePayment();
+    const checkoutState = {
+      selectedAddressId,
+      formData: {
+        fullName: String(formData.fullName || "").trim(),
+        deliveryAddress: String(formData.deliveryAddress || "").trim(),
+        pin: String(formData.pin || "").trim(),
+        email: String(formData.email || "").trim(),
+        phoneNumber: String(formData.phoneNumber || "").trim(),
+      },
+      cartItems,
+      totalAmount,
+    };
+
+    try {
+      sessionStorage.setItem(
+        CHECKOUT_STORAGE_KEY,
+        JSON.stringify(checkoutState),
+      );
+    } catch {
+      // Ignore storage quota issues
     }
+
+    navigate("/payment", { state: checkoutState });
   };
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 py-8 dark:bg-[#070d19] text-gray-900 dark:text-white min-h-screen">
-      <div className="flex items-center gap-3 mb-8 border-b border-gray-100 dark:border-gray-800 pb-5">
-        <Truck className="text-cyan-500 dark:text-cyan-400" size={28} />
-        <h2 className="text-2xl font-black tracking-tight m-0">
-          Order Summary
-        </h2>
+    <div className="max-w-[1440px] mx-auto px-4 py-8 bg-[#070d19] text-white min-h-screen">
+      {/* Flipkart-style Checkout Stepper */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8 border-b border-gray-800 pb-5">
+        <div className="flex items-center gap-3">
+          <Truck className="text-cyan-400" size={28} />
+          <h2 className="text-2xl font-black tracking-tight m-0">
+            Order Summary
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-3 text-xs font-bold">
+          <Link
+            to="/shopping-cart"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 no-underline"
+          >
+            <CheckCircle2 size={14} />
+            Cart
+          </Link>
+          <span className="text-gray-600">→</span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+            <span className="w-4 h-4 rounded-full bg-cyan-400 text-black text-[10px] font-black flex items-center justify-center">
+              2
+            </span>
+            Order Summary
+          </span>
+          <span className="text-gray-600">→</span>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gray-800/60 text-gray-400 border border-gray-800">
+            <span className="w-4 h-4 rounded-full bg-gray-700 text-gray-300 text-[10px] font-black flex items-center justify-center">
+              3
+            </span>
+            Payment
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -548,112 +522,94 @@ const OrderSummary = () => {
         </div>
 
         {/* RIGHT: Order Summary List */}
-        <div className="lg:col-span-5 dark:bg-[#0b1426] border border-gray-200/60 dark:border-gray-800/60 rounded-3xl p-6 shadow-sm lg:sticky lg:top-6 flex flex-col justify-between">
+        <div className="lg:col-span-5 bg-[#0b1426] border border-gray-800/80 rounded-3xl p-6 shadow-sm lg:sticky lg:top-6 flex flex-col justify-between space-y-5">
           <div>
-            <div className="flex items-center gap-2 mb-5">
-              <FileText
-                size={18}
-                className="text-cyan-500 dark:text-cyan-400"
-              />
-              <h3 className="text-base font-extrabold uppercase tracking-wider text-gray-400 m-0">
-                Order Summary
-              </h3>
+            <div className="flex items-center justify-between border-b border-gray-800 pb-3 mb-4">
+              <div className="flex items-center gap-2">
+                <FileText size={18} className="text-cyan-400" />
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-gray-400 m-0">
+                  Order Summary
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400">
+                {cartItems.length}{" "}
+                {cartItems.length === 1 ? "Product" : "Products"}
+              </span>
             </div>
 
-            <div className="max-h-[280px] overflow-y-auto pr-1 space-y-3 border-b border-gray-200 dark:border-gray-800/80 pb-4 mb-4">
+            <div className="max-h-72 overflow-y-auto pr-1 space-y-3 border-b border-gray-800/80 pb-4 mb-4">
               {cartItems.map((item, idx) => (
-                <div
-                  key={item._id || idx}
-                  className="flex justify-between items-start gap-4 text-sm border border-gray-100 dark:border-gray-800/40 p-3 rounded-xl"
-                >
-                  <div className="flex flex-col flex-1 min-w-0">
-                    <span className="font-bold text-gray-900 dark:text-white truncate capitalize mb-0.5">
-                      {item.name}
-                    </span>
-                    <span className="text-xs text-gray-400">
-                      Qty: {item.quantity}
-                    </span>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <span className="font-extrabold text-gray-900 dark:text-white block">
-                      ₹{(item.price * item.quantity).toFixed(2)}
-                    </span>
-                    <span className="text-[10px] text-gray-400 block">
-                      ₹{item.price} each
-                    </span>
-                  </div>
-                </div>
+                <CheckoutItemCard key={item._id || idx} item={item} />
               ))}
             </div>
 
-            <div className="mb-4">
-              <label className="block text-xs font-bold text-gray-500 dark:text-gray-400 mb-1.5 uppercase tracking-wider">
-                Payment Method
-              </label>
-              <div className="relative">
-                <select
-                  value={paymentMode}
-                  onChange={(e) => setPaymentMode(e.target.value)}
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-gray-200 dark:border-gray-800 text-sm focus:outline-none focus:border-cyan-500 appearance-none bg-transparent text-inherit cursor-pointer dark:text-white"
-                >
-                  <option value="cashOnDelivery" className="dark:bg-[#0b1426]">
-                    Cash on Delivery (COD)
-                  </option>
-                  <option value="online" className="dark:bg-[#0b1426]">
-                    Online Payment (UPI / Card)
-                  </option>
-                </select>
-                <div className="absolute left-3.5 top-3.5 text-gray-400 pointer-events-none">
-                  {paymentMode === "cashOnDelivery" ? (
-                    <Truck size={16} />
-                  ) : (
-                    <CreditCard size={16} />
-                  )}
-                </div>
-                <div className="absolute right-4 top-4 w-2 h-2 border-r-2 border-b-2 border-gray-400 transform rotate-45 pointer-events-none" />
+            <div className="space-y-2 text-sm border-b border-gray-800 pb-4 mb-4">
+              <div className="flex justify-between text-gray-400">
+                <span>
+                  Price (
+                  {cartItems.reduce(
+                    (sum, item) => sum + (Number(item.quantity) || 1),
+                    0,
+                  )}{" "}
+                  {cartItems.reduce(
+                    (sum, item) => sum + (Number(item.quantity) || 1),
+                    0,
+                  ) === 1
+                    ? "item"
+                    : "items"}
+                  )
+                </span>
+                <span className="font-semibold text-white">
+                  ₹{totalAmount.toFixed(2)}
+                </span>
+              </div>
+              <div className="flex justify-between text-gray-400">
+                <span className="inline-flex items-center gap-1.5">
+                  Delivery Charges
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-400 font-semibold">
+                    <Clock size={10} /> 45 min
+                  </span>
+                </span>
+                <span className="font-bold text-emerald-400">FREE</span>
               </div>
             </div>
 
-            <div className="flex justify-between items-center px-1 mb-4">
-              <p className="font-black text-sm uppercase tracking-wider text-gray-700 dark:text-gray-300 m-0">
+            <div className="flex justify-between items-center px-1">
+              <p className="font-black text-sm uppercase tracking-wider text-gray-200 m-0">
                 Total Payable
               </p>
-              <p className="text-xl font-black text-gray-900 dark:text-white m-0 tracking-tight">
+              <p className="text-2xl font-black text-white m-0 tracking-tight">
                 ₹{totalAmount.toFixed(2)}
               </p>
             </div>
           </div>
 
-          <div className="pt-2">
+          <div className="space-y-3 pt-1">
             <button
               type="button"
-              onClick={handlePlaceOrder}
+              onClick={handleContinueToPayment}
               disabled={
-                submitting || !selectedAddressId || selectedAddressId === "new"
+                !selectedAddressId ||
+                selectedAddressId === "new" ||
+                cartItems.length === 0
               }
-              className="w-full flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white font-extrabold text-sm py-3 px-4 rounded-xl transition-all disabled:opacity-40 disabled:pointer-events-none shadow-md"
+              className="w-full flex items-center justify-center gap-2 bg-cyan-400 hover:bg-cyan-500 text-black font-extrabold text-sm py-3 px-4 rounded-xl transition-all disabled:opacity-40 disabled:pointer-events-none shadow-md cursor-pointer"
             >
-              {submitting ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  {paymentMode === "online"
-                    ? "Initiating Payment..."
-                    : "Placing Order..."}
-                </>
-              ) : (
-                <>
-                  <ShoppingBag size={16} />
-                  {paymentMode === "online"
-                    ? "Pay & Place Order"
-                    : "Place Order (COD)"}
-                </>
-              )}
+              Continue
+              <ArrowRight size={16} />
             </button>
             {(!selectedAddressId || selectedAddressId === "new") && (
-              <p className="text-[11px] text-center text-amber-500 mt-2 font-medium">
+              <p className="text-[11px] text-center text-amber-500 m-0 font-medium">
                 * Save and select a delivery address to continue.
               </p>
             )}
+            <div className="flex items-center gap-2.5 text-[11px] text-gray-400 bg-[#070d19] border border-gray-800/80 rounded-xl p-3">
+              <ShieldCheck size={16} className="text-emerald-400 shrink-0" />
+              <span>
+                Safe and Secure Payments. Easy returns &amp; 100% authentic
+                products.
+              </span>
+            </div>
           </div>
         </div>
       </div>

@@ -98,11 +98,13 @@ export default function Products() {
     const minRating = searchParams.get("minRating") || "";
     const inStock = searchParams.get("inStock") || "";
     const sort = searchParams.get("sort") || "featured";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
-    const limit =
-      LIMIT_OPTIONS.includes(Number(searchParams.get("limit")))
-        ? Number(searchParams.get("limit"))
-        : 12;
+    const page = Math.max(
+      1,
+      parseInt(searchParams.get("page") || "1", 10) || 1,
+    );
+    const limit = LIMIT_OPTIONS.includes(Number(searchParams.get("limit")))
+      ? Number(searchParams.get("limit"))
+      : 12;
 
     return {
       search,
@@ -256,9 +258,7 @@ export default function Products() {
   const handleToggleNotify = (product) => {
     const subscribed = toggleNotify(product._id);
     if (subscribed) {
-      toast.success(
-        `We'll notify you when ${product.name} is back in stock!`,
-      );
+      toast.success(`We'll notify you when ${product.name} is back in stock!`);
     } else {
       toast.success(`Stock notification removed for ${product.name}`);
     }
@@ -459,7 +459,7 @@ export default function Products() {
                     aria-label="Sort products"
                     value={filters.sort}
                     onChange={(e) => updateParams({ sort: e.target.value })}
-                    className="bg-transparent text-xs font-semibold text-gray-200 focus:outline-none cursor-pointer pr-1"
+                    className="bg-transparent border-none rounded text-xs font-semibold text-gray-200 focus:outline-none cursor-pointer pr-1"
                   >
                     {SORT_OPTIONS.map((opt) => (
                       <option
@@ -564,9 +564,7 @@ export default function Products() {
                     <h3 className="text-sm font-bold text-rose-300">
                       Unable to load products
                     </h3>
-                    <p className="text-xs text-rose-400 mt-0.5">
-                      {error}
-                    </p>
+                    <p className="text-xs text-rose-400 mt-0.5">{error}</p>
                   </div>
                 </div>
                 <button
@@ -645,8 +643,8 @@ export default function Products() {
                     className="mt-8 flex flex-wrap items-center justify-between gap-4 bg-[#0b1426] border border-gray-800/80 rounded-2xl px-4 py-3"
                   >
                     <span className="text-xs text-gray-400 font-medium">
-                      Page <strong className="text-white">{currentPage}</strong> of{" "}
-                      <strong className="text-white">{totalPages}</strong>
+                      Page <strong className="text-white">{currentPage}</strong>{" "}
+                      of <strong className="text-white">{totalPages}</strong>
                     </span>
 
                     <div className="flex items-center gap-1.5">
@@ -675,7 +673,9 @@ export default function Products() {
                             <button
                               key={item}
                               type="button"
-                              onClick={() => updateParams({ page: item }, false)}
+                              onClick={() =>
+                                updateParams({ page: item }, false)
+                              }
                               className={`w-8 h-8 rounded-xl text-xs font-bold transition cursor-pointer ${
                                 item === currentPage
                                   ? "bg-cyan-400 text-black shadow-sm"

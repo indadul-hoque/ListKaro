@@ -6,6 +6,11 @@ const orderService = {
     return axiosClient.post("/order", payload);
   },
 
+  markPaymentFailed: async (payload) => {
+    const response = await axiosClient.post("/order/payment-failed", payload);
+    return response.data;
+  },
+
   getAllOrders: async () => {
     const response = await axiosClient.get("/order/get-all-orders");
     return response.data;
@@ -54,8 +59,12 @@ const orderService = {
   },
 
   // Payments & Notifications
-  createRazorpayOrder: async (price) => {
-    const response = await axiosClient.post("/payment/payment", { price });
+  createRazorpayOrder: async (payloadOrPrice) => {
+    const body =
+      typeof payloadOrPrice === "object" && payloadOrPrice !== null
+        ? payloadOrPrice
+        : { price: payloadOrPrice };
+    const response = await axiosClient.post("/payment/payment", body);
     return response.data;
   },
 

@@ -25,7 +25,7 @@ const orderSchema = new mongoose.Schema(
         image: [
           {
             public_id: String,
-            url: { type: String, required: true },
+            url: { type: String },
           },
           { _id: false },
         ],
@@ -51,6 +51,10 @@ const orderSchema = new mongoose.Schema(
       razorpayPaymentId: { type: String, default: null },
       razorpaySignature: { type: String, default: null },
     },
+    failureReason: {
+      type: String,
+      default: null,
+    },
     shipmentStatus: {
       type: String,
       required: true,
@@ -66,6 +70,26 @@ const orderSchema = new mongoose.Schema(
     },
   },
   { timestamps: true },
+);
+
+orderSchema.index(
+  { "paymentDetails.razorpayOrderId": 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      "paymentDetails.razorpayOrderId": { $type: "string" },
+    },
+  },
+);
+
+orderSchema.index(
+  { "paymentDetails.razorpayPaymentId": 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      "paymentDetails.razorpayPaymentId": { $type: "string" },
+    },
+  },
 );
 
 const Order = mongoose.model("Order", orderSchema);
