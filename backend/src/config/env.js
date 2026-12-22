@@ -33,6 +33,11 @@ export const env = {
   // Razorpay
   razorpayKeyId: (process.env.Razor_Key_Id || "").trim(),
   razorpayKeySecret: (process.env.Razor_Sec_Key || "").trim(),
+  razorpayWebhookSecret: (
+    process.env.RAZORPAY_WEBHOOK_SECRET ||
+    process.env.Razor_Webhook_Secret ||
+    ""
+  ).trim(),
 
   // Cloudinary
   cloudinaryCloudName: (process.env.CLOUDINARY_CLOUD_NAME || "").trim(),

@@ -21,6 +21,18 @@ const orderService = {
     return response.data;
   },
 
+  getOrderInvoice: async (orderId) => {
+    const response = await axiosClient.get(`/order/${orderId}/invoice`);
+    return response.data;
+  },
+
+  downloadOrderInvoicePdf: async (orderId) => {
+    const response = await axiosClient.get(`/order/${orderId}/invoice/download`, {
+      responseType: "blob",
+    });
+    return response.data;
+  },
+
   cancelOrder: async (orderId) => {
     const response = await axiosClient.put(
       `/order/cancel-order/${orderId}`,
@@ -64,7 +76,14 @@ const orderService = {
       typeof payloadOrPrice === "object" && payloadOrPrice !== null
         ? payloadOrPrice
         : { price: payloadOrPrice };
-    const response = await axiosClient.post("/payment/payment", body);
+    const response = await axiosClient.post("/payment/create-order", body);
+    return response.data;
+  },
+
+  reconcilePaymentOrder: async (razorpayOrderId) => {
+    const response = await axiosClient.get(
+      `/payment/reconcile/${encodeURIComponent(razorpayOrderId)}`,
+    );
     return response.data;
   },
 

@@ -16,7 +16,16 @@ if (env.isProduction) {
 app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
 
-app.use(express.json({ limit: "16kb" }));
+app.use(
+  express.json({
+    limit: "16kb",
+    verify: (req, _res, buf) => {
+      if (req.originalUrl?.startsWith("/api/payment/webhook")) {
+        req.rawBody = buf;
+      }
+    },
+  }),
+);
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(cookieParser());
 
@@ -31,6 +40,14 @@ app.get("/health", (req, res) => {
 
 // Unified API entry point
 app.use("/api", apiRoutes);
+
+// JSON 404 fallback for unmatched routes
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
+});
 
 // Global error handler (always last)
 app.use(errorMiddleware);

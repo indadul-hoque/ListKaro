@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import { orderService } from "../../services";
@@ -18,17 +18,32 @@ import {
   Wallet,
   Smartphone,
   Clock,
+  RefreshCw,
 } from "lucide-react";
 import CheckoutItemCard from "./components/CheckoutItemCard";
 
 const CHECKOUT_STORAGE_KEY = "listkaro_checkout";
+const PENDING_PAYMENT_KEY = "listkaro_pending_payment";
+const LAST_ORDER_STORAGE_KEY = "listkaro_last_order";
 
-const readStoredCheckout = () => {
+const readSessionJson = (key) => {
   try {
-    const raw = sessionStorage.getItem(CHECKOUT_STORAGE_KEY);
+    const raw = sessionStorage.getItem(key);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
+  }
+};
+
+const writeSessionJson = (key, value) => {
+  try {
+    if (value === null) {
+      sessionStorage.removeItem(key);
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    }
+  } catch {
+    // Ignore storage quota errors
   }
 };
 
@@ -37,8 +52,8 @@ export default function Payment() {
   const navigate = useNavigate();
   const { fetchCartItems } = useCartStore();
 
-  const stored = useMemo(() => readStoredCheckout(), []);
-  const checkoutData = state?.cartItems?.length ? state : stored;
+  const storedCheckout = useMemo(() => readSessionJson(CHECKOUT_STORAGE_KEY), []);
+  const checkoutData = state?.cartItems?.length ? state : storedCheckout;
 
   const formData = checkoutData?.formData || null;
   const cartItems = useMemo(
@@ -52,82 +67,214 @@ export default function Payment() {
     [checkoutData, cartItems],
   );
 
+  const initialPending = useMemo(() => readSessionJson(PENDING_PAYMENT_KEY), []);
+
   const [paymentMode, setPaymentMode] = useState("online");
   const [submitting, setSubmitting] = useState(false);
   const [confirmingOrder, setConfirmingOrder] = useState(false);
-  const [pendingPaymentProof, setPendingPaymentProof] = useState(null);
-  const [paymentError, setPaymentError] = useState(null);
+  const [reconciling, setReconciling] = useState(false);
+  const [pendingPayment, setPendingPayment] = useState(initialPending);
+  const [paymentNotice, setPaymentNotice] = useState(null);
+  const [manualReviewMessage, setManualReviewMessage] = useState(null);
 
+  const actionLockRef = useRef(false);
+
+  const normalizedCustomer = useMemo(
+    () =>
+      formData
+        ? {
+            name: String(formData.fullName || "").trim(),
+            address: String(formData.deliveryAddress || "").trim(),
+            zip: String(formData.pin || "").trim(),
+            email: String(formData.email || "").trim(),
+            phone: String(formData.phoneNumber || "").trim(),
+          }
+        : null,
+    [formData],
+  );
+
+  const createOrderPayload = useCallback(
+    (mode, extraPaymentData = {}) => ({
+      customerDetails: normalizedCustomer,
+      cartItems: cartItems.map((item) => ({
+        _id: String(item._id || item.productId?._id || item.productId || ""),
+        quantity: Number(item.quantity) || 1,
+        source: item.source || "manual",
+      })),
+      totalAmount,
+      paymentMode: mode,
+      ...extraPaymentData,
+    }),
+    [normalizedCustomer, cartItems, totalAmount],
+  );
+
+  const finalizeOrderSuccess = useCallback(
+    async (
+      message,
+      { orderId = null, mode = "cashOnDelivery", razorpayPaymentId = null } = {},
+    ) => {
+      const placedSnapshot = {
+        orderId,
+        paymentMode: mode,
+        razorpayPaymentId,
+        customerDetails: normalizedCustomer,
+        cartItems,
+        totalAmount,
+      };
+
+      writeSessionJson(CHECKOUT_STORAGE_KEY, null);
+      writeSessionJson(PENDING_PAYMENT_KEY, null);
+      writeSessionJson(LAST_ORDER_STORAGE_KEY, placedSnapshot);
+
+      await fetchCartItems();
+      toast.success(message);
+      navigate("/orderplaced", {
+        replace: true,
+        state: placedSnapshot,
+      });
+    },
+    [normalizedCustomer, cartItems, totalAmount, fetchCartItems, navigate],
+  );
+
+  const reconcilePendingOrder = useCallback(
+    async (razorpayOrderId, { silentIfPending = false } = {}) => {
+      if (!razorpayOrderId) return;
+      setReconciling(true);
+
+      try {
+        const data = await orderService.reconcilePaymentOrder(razorpayOrderId);
+
+        if (data?.status === "confirmed" && data?.order) {
+          await finalizeOrderSuccess("Payment confirmed! Order placed.", {
+            orderId: data.order._id,
+            mode: "online",
+            razorpayPaymentId:
+              data.order?.paymentDetails?.razorpayPaymentId || null,
+          });
+          return;
+        }
+
+        if (data?.status === "manual_review") {
+          setManualReviewMessage(
+            data.message ||
+              "Your payment was captured, but stock could not be allocated. Our team will contact you for fulfillment or refund.",
+          );
+          setPaymentNotice(null);
+          return;
+        }
+
+        if (data?.status === "failed") {
+          writeSessionJson(PENDING_PAYMENT_KEY, null);
+          setPendingPayment(null);
+          setPaymentNotice({
+            type: "error",
+            title: "Previous Payment Failed",
+            message:
+              data?.order?.failureReason ||
+              "Payment was declined by Razorpay. No payment was captured.",
+          });
+          return;
+        }
+
+        if (!silentIfPending) {
+          setPaymentNotice({
+            type: "warning",
+            title: "Payment Status Pending",
+            message: data?.hasPendingAuthorization
+              ? "Your payment authorization is still processing with the bank. Please check again in a moment before starting a new payment."
+              : "No captured payment was found yet for this attempt. You can retry payment or switch to Cash on Delivery.",
+          });
+        }
+      } catch (error) {
+        if (error?.response?.status === 409) {
+          const msg = getApiErrorMessage(
+            error,
+            "Payment was captured, but fulfillment requires manual review.",
+          );
+          setManualReviewMessage(msg);
+          return;
+        }
+        if (error?.response?.status === 404) {
+          writeSessionJson(PENDING_PAYMENT_KEY, null);
+          setPendingPayment(null);
+          return;
+        }
+        if (!silentIfPending) {
+          toast.error(
+            getApiErrorMessage(error, "Unable to verify payment status."),
+          );
+        }
+      } finally {
+        setReconciling(false);
+      }
+    },
+    [finalizeOrderSuccess],
+  );
+
+  // Guard missing checkout data and reconcile any pre-existing pending Razorpay order after page refresh
   useEffect(() => {
     if (!formData || cartItems.length === 0) {
       toast.error("Please select a delivery address and items first.");
       navigate("/order-summary", { replace: true });
+      return;
     }
-  }, [formData, cartItems.length, navigate]);
 
-  if (!formData || cartItems.length === 0) {
+    if (initialPending?.razorpayOrderId) {
+      reconcilePendingOrder(initialPending.razorpayOrderId, {
+        silentIfPending: true,
+      });
+    }
+  }, [
+    formData,
+    cartItems.length,
+    navigate,
+    initialPending?.razorpayOrderId,
+    reconcilePendingOrder,
+  ]);
+
+  if (!formData || cartItems.length === 0 || !normalizedCustomer) {
     return null;
   }
 
-  const normalizedCustomer = {
-    name: String(formData.fullName || "").trim(),
-    address: String(formData.deliveryAddress || "").trim(),
-    zip: String(formData.pin || "").trim(),
-    email: String(formData.email || "").trim(),
-    phone: String(formData.phoneNumber || "").trim(),
-  };
-
-  const buildOrderPayload = (mode, extraPaymentData = {}) => ({
-    customerDetails: normalizedCustomer,
-    cartItems: cartItems.map((item) => ({
-      _id: String(item._id || item.productId?._id || item.productId || ""),
-      quantity: Number(item.quantity) || 1,
-      source: item.source || "manual",
-    })),
-    totalAmount,
-    paymentMode: mode,
-    ...extraPaymentData,
-  });
-
-  const finalizeSuccess = async (message) => {
-    try {
-      sessionStorage.removeItem(CHECKOUT_STORAGE_KEY);
-      localStorage.removeItem("emailSent");
-    } catch {
-      // Ignore storage errors
-    }
-    await fetchCartItems();
-    toast.success(message);
-    navigate("/orderplaced", {
-      replace: true,
-      state: {
-        customerDetails: normalizedCustomer,
-        cartItems,
-        totalAmount,
-      },
-    });
-  };
-
-  const confirmOnlineOrderWithRetry = async (paymentProof, maxAttempts = 3) => {
+  const confirmPaidOrder = async (paymentProof, maxAttempts = 3) => {
     setConfirmingOrder(true);
-    setPaymentError(null);
+    setPaymentNotice(null);
     let lastError = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       try {
         const res = await orderService.placeOrder(
-          buildOrderPayload("online", paymentProof),
+          createOrderPayload("online", paymentProof),
         );
         if (res.status === 201 || res.status === 200) {
-          setPendingPaymentProof(null);
           setConfirmingOrder(false);
-          await finalizeSuccess("Payment successful! Order placed.");
+          await finalizeOrderSuccess("Payment successful! Order placed.", {
+            orderId: res.data?.order?._id || null,
+            mode: "online",
+            razorpayPaymentId:
+              res.data?.order?.paymentDetails?.razorpayPaymentId ||
+              paymentProof.razorpayPaymentId ||
+              null,
+          });
           return true;
         }
         lastError = new Error(res.data?.message || "Order save failed");
       } catch (err) {
         lastError = err;
         const status = err?.response?.status;
+
+        // Payment was captured, but stock ran out concurrently — flagged for manual review/refund
+        if (status === 409) {
+          const msg = getApiErrorMessage(
+            err,
+            "Payment was captured, but stock was unavailable. Flagged for manual review or refund.",
+          );
+          setManualReviewMessage(msg);
+          setConfirmingOrder(false);
+          toast.error(msg);
+          return false;
+        }
+
         const isRetryable =
           !status || status >= 500 || status === 408 || status === 429;
         if (!isRetryable || attempt === maxAttempts) {
@@ -137,27 +284,42 @@ export default function Payment() {
       }
     }
 
-    setPendingPaymentProof(paymentProof);
+    const updatedPending = {
+      razorpayOrderId: paymentProof.razorpayOrderId,
+      proof: paymentProof,
+    };
+    writeSessionJson(PENDING_PAYMENT_KEY, updatedPending);
+    setPendingPayment(updatedPending);
     setConfirmingOrder(false);
-    console.error("Order save error after payment:", lastError);
-    toast.error(
-      getApiErrorMessage(
-        lastError,
-        "Payment succeeded, but order confirmation timed out. Click Retry Confirming Order.",
-      ),
+
+    const message = getApiErrorMessage(
+      lastError,
+      "Payment succeeded, but order confirmation could not complete yet. Click Retry Confirming Order.",
     );
+    setPaymentNotice({
+      type: "warning",
+      title: "Order Confirmation Pending",
+      message,
+    });
+    toast.error(message);
     return false;
   };
 
-  const handleCODOrder = async () => {
+  const placeCashOnDeliveryOrder = async () => {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
     setSubmitting(true);
-    setPaymentError(null);
+    setPaymentNotice(null);
+
     try {
       const response = await orderService.placeOrder(
-        buildOrderPayload("cashOnDelivery"),
+        createOrderPayload("cashOnDelivery"),
       );
       if (response.status === 201 || response.status === 200) {
-        await finalizeSuccess("Order placed! Pay on delivery.");
+        await finalizeOrderSuccess("Order placed! Pay on delivery.", {
+          orderId: response.data?.order?._id || null,
+          mode: "cashOnDelivery",
+        });
       } else {
         toast.error("Failed to place order: " + response.data?.message);
       }
@@ -168,25 +330,46 @@ export default function Payment() {
       );
     } finally {
       setSubmitting(false);
+      actionLockRef.current = false;
     }
   };
 
-  const handleOnlinePayment = async () => {
-    if (pendingPaymentProof) {
-      await confirmOnlineOrderWithRetry(pendingPaymentProof);
+  const startOnlinePayment = async () => {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+
+    if (pendingPayment?.proof) {
+      try {
+        await confirmPaidOrder(pendingPayment.proof);
+      } finally {
+        actionLockRef.current = false;
+      }
       return;
     }
 
     setSubmitting(true);
-    setPaymentError(null);
+    setPaymentNotice(null);
 
     try {
-      const payload = buildOrderPayload("online");
+      const payload = createOrderPayload("online");
       const razorpayOrder = await orderService.createRazorpayOrder({
         customerDetails: payload.customerDetails,
         cartItems: payload.cartItems,
         totalAmount: payload.totalAmount,
       });
+
+      const pendingRecord = {
+        razorpayOrderId: razorpayOrder.id,
+        orderId: razorpayOrder.orderId || null,
+      };
+      writeSessionJson(PENDING_PAYMENT_KEY, pendingRecord);
+      setPendingPayment(pendingRecord);
+
+      if (!window.Razorpay) {
+        throw new Error(
+          "Razorpay checkout failed to load. Please refresh and try again.",
+        );
+      }
 
       const options = {
         key: currentConfig.RAZORPAY_KEY_ID,
@@ -202,11 +385,18 @@ export default function Payment() {
             razorpayPaymentId: rzpResponse.razorpay_payment_id,
             razorpaySignature: rzpResponse.razorpay_signature,
           };
-          await confirmOnlineOrderWithRetry(proof);
+          writeSessionJson(PENDING_PAYMENT_KEY, {
+            razorpayOrderId: razorpayOrder.id,
+            orderId: razorpayOrder.orderId || null,
+            proof,
+          });
+          await confirmPaidOrder(proof);
+          actionLockRef.current = false;
         },
         modal: {
           ondismiss: () => {
             setSubmitting(false);
+            actionLockRef.current = false;
           },
         },
         prefill: {
@@ -221,41 +411,81 @@ export default function Payment() {
       const rzp = new window.Razorpay(options);
       rzp.on("payment.failed", async (resp) => {
         setSubmitting(false);
+        actionLockRef.current = false;
         const reason =
           resp?.error?.description ||
           resp?.error?.reason ||
-          "Payment was declined or failed.";
-        setPaymentError(reason);
-        toast.error(reason);
+          "Payment attempt did not complete.";
 
         try {
-          await orderService.markPaymentFailed({
+          const result = await orderService.markPaymentFailed({
             razorpayOrderId: razorpayOrder.id,
             razorpayPaymentId: resp?.error?.metadata?.payment_id,
             reason,
           });
-        } catch (markErr) {
-          console.error("Failed to record payment failure:", markErr);
+
+          if (result?.status === "paid" && result?.order) {
+            await finalizeOrderSuccess("Payment captured! Order placed.", {
+              orderId: result.order._id,
+              mode: "online",
+              razorpayPaymentId:
+                result.order?.paymentDetails?.razorpayPaymentId || null,
+            });
+            return;
+          }
+
+          if (result?.verifiedFailure) {
+            writeSessionJson(PENDING_PAYMENT_KEY, null);
+            setPendingPayment(null);
+            setPaymentNotice({
+              type: "error",
+              title: "Payment Failed",
+              message: `${result.message || reason} No payment was captured for this attempt.`,
+            });
+            toast.error(result.message || reason);
+            return;
+          }
+
+          setPaymentNotice({
+            type: "warning",
+            title: "Payment Status Pending Verification",
+            message:
+              result?.message ||
+              "We are verifying your payment status with Razorpay. Click Check Payment Status before retrying.",
+          });
+        } catch (verifyErr) {
+          console.error("Failed to verify payment failure:", verifyErr);
+          setPaymentNotice({
+            type: "warning",
+            title: "Unable to Confirm Payment Outcome",
+            message:
+              "Payment did not complete cleanly and status could not be verified yet. Please click Check Payment Status before retrying.",
+          });
         }
       });
       rzp.open();
     } catch (error) {
       setSubmitting(false);
+      actionLockRef.current = false;
       console.error("Payment init error:", error);
       const msg = getApiErrorMessage(
         error,
         "Failed to initiate payment. Please try again.",
       );
-      setPaymentError(msg);
+      setPaymentNotice({
+        type: "error",
+        title: "Could Not Start Payment",
+        message: msg,
+      });
       toast.error(msg);
     }
   };
 
   const handleConfirmAction = () => {
     if (paymentMode === "cashOnDelivery") {
-      handleCODOrder();
+      placeCashOnDeliveryOrder();
     } else {
-      handleOnlinePayment();
+      startOnlinePayment();
     }
   };
 
@@ -263,6 +493,8 @@ export default function Payment() {
     (sum, item) => sum + (Number(item.quantity) || 1),
     0,
   );
+
+  const isBusy = submitting || confirmingOrder || reconciling;
 
   return (
     <div className="min-h-screen bg-[#070d19] text-white py-8 px-4">
@@ -272,9 +504,7 @@ export default function Payment() {
           <div className="flex items-center gap-3">
             <Link
               to="/order-summary"
-              state={{
-                ...checkoutData,
-              }}
+              state={{ ...checkoutData }}
               aria-label="Back to Order Summary"
               className="p-2 rounded-xl bg-[#0b1426] border border-gray-800 text-gray-300 hover:text-white hover:border-gray-700 transition"
             >
@@ -314,7 +544,7 @@ export default function Payment() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* LEFT: Address Strip + Flipkart-Style Payment Options */}
+          {/* LEFT: Address Strip + Payment Options */}
           <div className="lg:col-span-8 space-y-6">
             {/* Delivery Address Summary */}
             <div className="bg-[#0b1426] border border-gray-800/80 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -348,31 +578,82 @@ export default function Payment() {
                 onClick={() =>
                   navigate("/order-summary", { state: checkoutData })
                 }
-                className="px-4 py-2 rounded-xl text-xs font-bold border border-gray-700 text-cyan-400 hover:bg-gray-800 transition cursor-pointer shrink-0 self-start sm:self-center"
+                disabled={isBusy}
+                className="px-4 py-2 rounded-xl text-xs font-bold border border-gray-700 text-cyan-400 hover:bg-gray-800 transition cursor-pointer shrink-0 self-start sm:self-center disabled:opacity-50"
               >
                 Change
               </button>
             </div>
 
-            {/* Payment Failed Banner */}
-            {paymentError && (
-              <div className="bg-rose-950/30 border border-rose-500/40 rounded-2xl p-4 flex items-start gap-3 text-rose-300">
-                <AlertCircle size={20} className="text-rose-400 shrink-0 mt-0.5" />
-                <div className="text-xs space-y-1">
-                  <p className="font-bold text-sm text-rose-200 m-0">
-                    Payment Not Completed
+            {/* Manual Review Banner (captured payment + out of stock) */}
+            {manualReviewMessage && (
+              <div className="bg-amber-950/30 border border-amber-500/40 rounded-2xl p-4 flex items-start gap-3 text-amber-200">
+                <AlertCircle
+                  size={20}
+                  className="text-amber-400 shrink-0 mt-0.5"
+                />
+                <div className="text-xs space-y-2">
+                  <p className="font-bold text-sm m-0">
+                    Payment Saved — Fulfillment Under Review
                   </p>
-                  <p className="m-0">{paymentError}</p>
-                  <p className="m-0 text-rose-300/80">
-                    No amount was charged for this failed attempt. You can retry
-                    online payment or switch to Cash on Delivery below.
-                  </p>
+                  <p className="m-0 text-amber-200/90">{manualReviewMessage}</p>
+                  <Link
+                    to="/orderlisting"
+                    className="inline-flex items-center gap-1.5 text-cyan-400 font-bold underline"
+                  >
+                    View My Orders
+                  </Link>
                 </div>
               </div>
             )}
 
+            {/* Payment Notice / Error / Pending Verification Banner */}
+            {paymentNotice && !manualReviewMessage && (
+              <div
+                className={`rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border ${
+                  paymentNotice.type === "error"
+                    ? "bg-rose-950/30 border-rose-500/40 text-rose-200"
+                    : "bg-amber-500/10 border-amber-500/40 text-amber-200"
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  <AlertCircle
+                    size={20}
+                    className={`shrink-0 mt-0.5 ${
+                      paymentNotice.type === "error"
+                        ? "text-rose-400"
+                        : "text-amber-400"
+                    }`}
+                  />
+                  <div className="text-xs space-y-1">
+                    <p className="font-bold text-sm m-0">
+                      {paymentNotice.title}
+                    </p>
+                    <p className="m-0 opacity-90">{paymentNotice.message}</p>
+                  </div>
+                </div>
+
+                {pendingPayment?.razorpayOrderId && (
+                  <button
+                    type="button"
+                    disabled={reconciling}
+                    onClick={() =>
+                      reconcilePendingOrder(pendingPayment.razorpayOrderId)
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-gray-900 border border-gray-700 text-cyan-400 hover:bg-gray-800 transition cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      size={13}
+                      className={reconciling ? "animate-spin" : ""}
+                    />
+                    Check Payment Status
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* Payment Confirmation Retry Banner */}
-            {pendingPaymentProof && (
+            {pendingPayment?.proof && !manualReviewMessage && (
               <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 flex items-start gap-3 text-amber-200">
                 <AlertCircle
                   size={20}
@@ -380,12 +661,12 @@ export default function Payment() {
                 />
                 <div className="text-xs space-y-1">
                   <p className="font-bold text-sm m-0">
-                    Payment received (Ref: {pendingPaymentProof.razorpayPaymentId})
+                    Payment received (Ref:{" "}
+                    {pendingPayment.proof.razorpayPaymentId})
                   </p>
                   <p className="m-0 text-amber-200/80">
-                    Your payment succeeded. Click{" "}
-                    <strong>Retry Confirming Order</strong> below to finish
-                    saving your order without paying again.
+                    Click <strong>Retry Confirming Order</strong> below to
+                    finish saving your order without paying again.
                   </p>
                 </div>
               </div>
@@ -406,7 +687,11 @@ export default function Payment() {
               <div className="divide-y divide-gray-800/80">
                 {/* Option 1: Online Payment */}
                 <div
-                  onClick={() => !pendingPaymentProof && setPaymentMode("online")}
+                  onClick={() =>
+                    !pendingPayment?.proof &&
+                    !isBusy &&
+                    setPaymentMode("online")
+                  }
                   className={`p-6 transition-colors cursor-pointer ${
                     paymentMode === "online"
                       ? "bg-cyan-950/15"
@@ -419,7 +704,7 @@ export default function Payment() {
                       name="paymentMode"
                       checked={paymentMode === "online"}
                       onChange={() => setPaymentMode("online")}
-                      disabled={Boolean(pendingPaymentProof)}
+                      disabled={Boolean(pendingPayment?.proof) || isBusy}
                       className="mt-1 accent-cyan-400 cursor-pointer"
                     />
                     <div className="flex-1 min-w-0">
@@ -453,24 +738,26 @@ export default function Payment() {
                       </div>
 
                       {paymentMode === "online" && (
-                        <div className="mt-5">
+                        <div className="mt-5 flex flex-wrap items-center gap-3">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleConfirmAction();
                             }}
-                            disabled={submitting || confirmingOrder}
+                            disabled={isBusy || Boolean(manualReviewMessage)}
                             className="w-full sm:w-auto min-w-[240px] inline-flex items-center justify-center gap-2 bg-cyan-400 hover:bg-cyan-500 text-black font-extrabold text-sm py-3 px-6 rounded-xl shadow-md transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
                           >
-                            {submitting || confirmingOrder ? (
+                            {isBusy ? (
                               <>
                                 <Loader2 size={16} className="animate-spin" />
                                 {confirmingOrder
                                   ? "Confirming Order..."
-                                  : "Opening Razorpay..."}
+                                  : reconciling
+                                    ? "Verifying Payment..."
+                                    : "Opening Razorpay..."}
                               </>
-                            ) : pendingPaymentProof ? (
+                            ) : pendingPayment?.proof ? (
                               "Retry Confirming Order"
                             ) : (
                               `Pay ₹${totalAmount.toFixed(2)}`
@@ -485,10 +772,12 @@ export default function Payment() {
                 {/* Option 2: Cash on Delivery */}
                 <div
                   onClick={() =>
-                    !pendingPaymentProof && setPaymentMode("cashOnDelivery")
+                    !pendingPayment?.proof &&
+                    !isBusy &&
+                    setPaymentMode("cashOnDelivery")
                   }
                   className={`p-6 transition-colors ${
-                    pendingPaymentProof
+                    pendingPayment?.proof
                       ? "opacity-50 cursor-not-allowed"
                       : "cursor-pointer"
                   } ${
@@ -503,7 +792,7 @@ export default function Payment() {
                       name="paymentMode"
                       checked={paymentMode === "cashOnDelivery"}
                       onChange={() => setPaymentMode("cashOnDelivery")}
-                      disabled={Boolean(pendingPaymentProof)}
+                      disabled={Boolean(pendingPayment?.proof) || isBusy}
                       className="mt-1 accent-emerald-400 cursor-pointer"
                     />
                     <div className="flex-1 min-w-0">
@@ -529,7 +818,7 @@ export default function Payment() {
                               e.stopPropagation();
                               handleConfirmAction();
                             }}
-                            disabled={submitting || confirmingOrder}
+                            disabled={isBusy || Boolean(manualReviewMessage)}
                             className="w-full sm:w-auto min-w-[240px] inline-flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm py-3 px-6 rounded-xl shadow-md transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
                           >
                             {submitting ? (
@@ -557,7 +846,8 @@ export default function Payment() {
                 Price Details
               </h2>
               <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400">
-                {cartItems.length} {cartItems.length === 1 ? "Product" : "Products"}
+                {cartItems.length}{" "}
+                {cartItems.length === 1 ? "Product" : "Products"}
               </span>
             </div>
 

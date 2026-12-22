@@ -76,13 +76,21 @@ const productSchema = new mongoose.Schema({
       rating: {
         type: Number,
         required: true,
+        min: 1,
+        max: 5,
       },
       comment: {
         type: String,
         required: true,
+        maxlength: 500,
       },
     },
   ],
+  isActive: {
+    type: Boolean,
+    required: true,
+    default: true,
+  },
   user: {
     type: mongoose.Schema.ObjectId,
     ref: "User",

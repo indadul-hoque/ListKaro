@@ -83,7 +83,7 @@ export default function OrderListing() {
   const filteredOrders = Array.isArray(ordersDatabase)
     ? ordersDatabase.filter((order) => {
         // Handle filter categories dynamically
-        const backendStatus = order.status || "pending";
+        const backendStatus = order.shipmentStatus || order.status || "pending";
         let resolvedTab = backendStatus;
 
         // Group active intermediate pipeline states into "processing" tab if desired
@@ -295,8 +295,8 @@ export default function OrderListing() {
                           : "Online"}
                       </strong>
                     </span>
-                    {order.status !== "delivered" &&
-                      order.status !== "cancelled" && (
+                    {order.shipmentStatus !== "delivered" &&
+                      order.shipmentStatus !== "cancelled" && (
                         <>
                           <span className="text-gray-300 dark:text-gray-700">
                             |
@@ -313,13 +313,13 @@ export default function OrderListing() {
                     {/* View Invoice Redirection Route */}
                     {order.shipmentStatus === "delivered" ? (
                       <Link to="/invoice" state={{ orderId: order._id }}>
-                        <button className="px-4 py-2 rounded-xl font-bold border border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                        <button className="px-4 py-2 rounded-xl font-bold border border-gray-200 dark:border-gray-800 text-gray-500 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors cursor-pointer">
                           View Invoice
                         </button>
                       </Link>
                     ) : (
                       <div
-                        title="Invoices cannot be generated for cancelled orders"
+                        title="Invoice will be available after the order is delivered"
                         className="cursor-not-allowed"
                       >
                         <button

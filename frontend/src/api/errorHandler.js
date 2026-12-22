@@ -53,8 +53,10 @@ export function normalizeApiError(error) {
   }
 
   const { status, data } = error.response;
+  const isHtmlString =
+    typeof data === "string" && /^\s*</.test(data);
   const serverMessage =
-    (typeof data === "string" && data.trim()) ||
+    (!isHtmlString && typeof data === "string" && data.trim()) ||
     data?.message ||
     data?.error ||
     null;

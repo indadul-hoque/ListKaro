@@ -1,215 +1,21 @@
+import mongoose from "mongoose";
 import Order from "./order.model.js";
-import Product from "../products/product.model.js";
-import Cart from "../cart/cart.model.js";
-import { env } from "../../config/env.js";
+import {
+  OrderHttpError,
+  verifyRazorpaySignature,
+  fetchAndVerifyCapturedPayment,
+  inspectRazorpayOrderPayments,
+  validateAndBuildOrderData,
+  deductStockAndClearCart,
+  fulfillPaidOrder,
+  createCodOrder,
+  buildInvoiceReceipt,
+  renderInvoicePdfBuffer,
+} from "./order.helper.js";
 import { withTransaction, sessionOptions } from "../../utils/withTransaction.js";
-import crypto from "crypto";
-
-class OrderHttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 // ========================================
-// RAZORPAY SIGNATURE VERIFICATION
-// ========================================
-
-const verifyRazarpaySignature = (
-  razorpayOrderId,
-  razorpayPaymentId,
-  razorpaySignature,
-) => {
-  const secret =
-    env.razorpayKeySecret ||
-    process.env.Razor_Sec_Key ||
-    process.env.RAZOR_Sec_Key;
-
-  if (!secret || !razorpaySignature) {
-    return false;
-  }
-
-  // Razorpay signature is a 64-character hexadecimal string
-  if (!/^[a-f0-9]{64}$/i.test(razorpaySignature)) {
-    return false;
-  }
-
-  const generatedSignature = crypto
-    .createHmac("sha256", secret)
-    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
-    .digest("hex");
-
-  const expected = Buffer.from(generatedSignature, "hex");
-  const received = Buffer.from(razorpaySignature, "hex");
-
-  return (
-    expected.length === received.length &&
-    crypto.timingSafeEqual(expected, received)
-  );
-};
-
-// ========================================
-// SHARED VALIDATION & TRANSACTION HELPERS
-// ========================================
-
-export const validateAndBuildOrderData = async ({
-  customerDetails,
-  cartItems,
-  totalAmount,
-  session = null,
-}) => {
-  if (
-    !customerDetails ||
-    !Array.isArray(cartItems) ||
-    cartItems.length === 0 ||
-    totalAmount === undefined
-  ) {
-    throw new OrderHttpError(400, "Missing required fields.");
-  }
-
-  const normalizedName = String(customerDetails.name ?? "").trim();
-  const normalizedAddress = String(customerDetails.address ?? "").trim();
-  const normalizedZip = String(customerDetails.zip ?? "").trim();
-  const normalizedPhone = String(customerDetails.phone ?? "").trim();
-  const normalizedEmail = String(customerDetails.email ?? "").trim();
-
-  if (!normalizedName || !normalizedAddress) {
-    throw new OrderHttpError(400, "Customer name and delivery address are required.");
-  }
-  if (!/^\d{6}$/.test(normalizedZip)) {
-    throw new OrderHttpError(400, "Invalid ZIP code (must be 6 digits).");
-  }
-  if (!/^\d{10}$/.test(normalizedPhone)) {
-    throw new OrderHttpError(400, "Invalid phone number (must be 10 digits).");
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-    throw new OrderHttpError(400, "Invalid email address.");
-  }
-
-  let calculatedTotal = 0;
-  const orderItemsArray = [];
-  const purchasedProductIds = [];
-  const opts = sessionOptions(session);
-
-  for (const item of cartItems) {
-    const productId =
-      item._id || item.productId?._id || item.productId || item.product;
-    const quantity = Number(item.quantity);
-
-    if (!productId || !Number.isInteger(quantity) || quantity <= 0) {
-      throw new OrderHttpError(400, "Invalid product ID or quantity.");
-    }
-
-    const product = await Product.findById(productId, null, opts);
-    if (!product) {
-      throw new OrderHttpError(404, `Product not found: ${productId}`);
-    }
-
-    const availableStock = Number(product.stock ?? 0);
-    if (availableStock < quantity) {
-      throw new OrderHttpError(
-        400,
-        `Insufficient stock for: ${product.name}`,
-      );
-    }
-
-    calculatedTotal += product.price * quantity;
-
-    const safeImages = Array.isArray(product.image)
-      ? product.image
-          .filter((img) => img && typeof img.url === "string" && img.url.trim())
-          .map((img) => ({ public_id: img.public_id, url: img.url }))
-      : [];
-
-    orderItemsArray.push({
-      _id: product._id,
-      name: product.name,
-      price: product.price,
-      image: safeImages,
-      category: product.category,
-      quantity,
-      source: item.source || "manual",
-    });
-
-    purchasedProductIds.push(product._id);
-  }
-
-  if (
-    !Number.isFinite(Number(totalAmount)) ||
-    Math.round(Number(totalAmount) * 100) !==
-      Math.round(calculatedTotal * 100)
-  ) {
-    throw new OrderHttpError(
-      400,
-      `Price mismatch. Expected ₹${calculatedTotal.toFixed(2)}, received ₹${Number(totalAmount).toFixed(2)}.`,
-    );
-  }
-
-  return {
-    normalizedCustomerDetails: {
-      name: normalizedName,
-      address: normalizedAddress,
-      zip: Number(normalizedZip),
-      email: normalizedEmail,
-      phone: normalizedPhone,
-    },
-    orderItemsArray,
-    purchasedProductIds,
-    calculatedTotal,
-  };
-};
-
-const deductStockAndClearCart = async ({
-  orderItemsArray,
-  purchasedProductIds,
-  userId,
-  session = null,
-}) => {
-  const opts = sessionOptions(session);
-  const deductedItems = [];
-
-  for (const item of orderItemsArray) {
-    const updatedProduct = await Product.findOneAndUpdate(
-      {
-        _id: item._id,
-        stock: { $gte: item.quantity },
-      },
-      {
-        $inc: { stock: -item.quantity },
-      },
-      { new: true, ...opts },
-    );
-
-    if (!updatedProduct) {
-      if (!session) {
-        for (const deducted of deductedItems) {
-          await Product.findByIdAndUpdate(deducted._id, {
-            $inc: { stock: deducted.quantity },
-          });
-        }
-      }
-      throw new OrderHttpError(400, `Insufficient stock for: ${item.name}`);
-    }
-
-    deductedItems.push(item);
-  }
-
-  await Cart.findOneAndUpdate(
-    { userId },
-    {
-      $pull: {
-        products: {
-          productId: { $in: purchasedProductIds },
-        },
-      },
-    },
-    opts,
-  );
-};
-
-// ========================================
-// PLACE ORDER (TRANSACTIONAL & IDEMPOTENT)
+// PLACE / CONFIRM ORDER
 // ========================================
 
 export const placeOrder = async (req, res) => {
@@ -240,6 +46,7 @@ export const placeOrder = async (req, res) => {
     const normalizedPaymentMode =
       paymentMode === "cod" ? "cashOnDelivery" : paymentMode;
 
+    // 1. Online Payment Confirmation Flow
     if (normalizedPaymentMode === "online") {
       if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
         return res.status(400).json({
@@ -247,112 +54,49 @@ export const placeOrder = async (req, res) => {
         });
       }
 
-      const isVerified = verifyRazarpaySignature(
+      const isSignatureValid = verifyRazorpaySignature({
         razorpayOrderId,
         razorpayPaymentId,
         razorpaySignature,
-      );
+      });
 
-      if (!isVerified) {
+      if (!isSignatureValid) {
         return res.status(400).json({
           message: "Invalid Razorpay payment signature.",
         });
       }
 
-      try {
-        const result = await withTransaction(async (session) => {
-          const opts = sessionOptions(session);
+      const existingOrder = await Order.findOne({
+        "paymentDetails.razorpayOrderId": razorpayOrderId,
+        userId,
+      });
 
-          const existingOrder = await Order.findOne(
-            {
-              "paymentDetails.razorpayOrderId": razorpayOrderId,
-              userId,
-            },
-            null,
-            opts,
-          );
-
-          if (existingOrder?.paymentStatus === "paid") {
-            return {
-              status: 200,
-              order: existingOrder,
-              alreadyConfirmed: true,
-            };
-          }
-
-          if (existingOrder) {
-            const purchasedProductIds = existingOrder.orderItems.map(
-              (item) => item._id,
-            );
-
-            await deductStockAndClearCart({
-              orderItemsArray: existingOrder.orderItems,
-              purchasedProductIds,
-              userId,
-              session,
-            });
-
-            existingOrder.paymentStatus = "paid";
-            existingOrder.shipmentStatus = "confirmed";
-            existingOrder.failureReason = null;
-            existingOrder.paymentDetails = {
-              razorpayOrderId,
-              razorpayPaymentId,
-              razorpaySignature,
-            };
-
-            const confirmedOrder = await existingOrder.save(opts);
-            return {
-              status: 201,
-              order: confirmedOrder,
-              alreadyConfirmed: false,
-            };
-          }
-
-          const {
-            normalizedCustomerDetails,
-            orderItemsArray,
-            purchasedProductIds,
-            calculatedTotal,
-          } = await validateAndBuildOrderData({
-            customerDetails,
-            cartItems,
-            totalAmount,
-            session,
+      if (existingOrder) {
+        // Fast path: already paid and already fulfilled
+        if (
+          existingOrder.paymentStatus === "paid" &&
+          existingOrder.fulfillmentStatus === "fulfilled"
+        ) {
+          return res.status(200).json({
+            success: true,
+            message: "Order already confirmed.",
+            order: existingOrder,
           });
+        }
 
-          await deductStockAndClearCart({
-            orderItemsArray,
-            purchasedProductIds,
-            userId,
-            session,
-          });
+        const verifiedPayment = await fetchAndVerifyCapturedPayment({
+          razorpayPaymentId,
+          expectedRazorpayOrderId: razorpayOrderId,
+          expectedAmountInRupees: existingOrder.totalAmount,
+        });
 
-          const [createdOrder] = await Order.create(
-            [
-              {
-                userId,
-                customerDetails: normalizedCustomerDetails,
-                orderItems: orderItemsArray,
-                totalAmount: calculatedTotal,
-                paymentMode: "online",
-                paymentStatus: "paid",
-                shipmentStatus: "confirmed",
-                paymentDetails: {
-                  razorpayOrderId,
-                  razorpayPaymentId,
-                  razorpaySignature,
-                },
-              },
-            ],
-            opts,
-          );
-
-          return {
-            status: 201,
-            order: createdOrder,
-            alreadyConfirmed: false,
-          };
+        const result = await fulfillPaidOrder({
+          existingOrder,
+          userId,
+          razorpayOrderId,
+          razorpayPaymentId,
+          razorpaySignature,
+          verifiedPayment,
         });
 
         return res.status(result.status).json({
@@ -362,74 +106,79 @@ export const placeOrder = async (req, res) => {
             : "Order placed successfully.",
           order: result.order,
         });
-      } catch (txError) {
-        // Payment succeeded in Razorpay, but confirmation transaction failed (e.g. concurrent stock depletion).
-        // Persist payment proof on the pending order so payment is never lost.
-        await Order.findOneAndUpdate(
-          {
-            "paymentDetails.razorpayOrderId": razorpayOrderId,
-            userId,
-            paymentStatus: { $ne: "paid" },
-          },
-          {
-            $set: {
-              paymentStatus: "paid",
-              shipmentStatus: "pending",
-              failureReason: txError.message || "Order confirmation failed",
-              paymentDetails: {
-                razorpayOrderId,
-                razorpayPaymentId,
-                razorpaySignature,
-              },
-            },
-          },
-        );
-        throw txError;
       }
-    }
 
-    // Cash on Delivery flow inside MongoDB transaction
-    const savedOrder = await withTransaction(async (session) => {
-      const {
-        normalizedCustomerDetails,
-        orderItemsArray,
-        purchasedProductIds,
-        calculatedTotal,
-      } = await validateAndBuildOrderData({
+      // Direct online confirmation fallback when no pre-created pending order exists
+      const { calculatedTotal } = await validateAndBuildOrderData({
         customerDetails,
         cartItems,
         totalAmount,
-        session,
       });
 
-      await deductStockAndClearCart({
-        orderItemsArray,
-        purchasedProductIds,
-        userId,
-        session,
+      const verifiedPayment = await fetchAndVerifyCapturedPayment({
+        razorpayPaymentId,
+        expectedRazorpayOrderId: razorpayOrderId,
+        expectedAmountInRupees: calculatedTotal,
       });
 
-      const [createdOrder] = await Order.create(
-        [
-          {
-            userId,
-            customerDetails: normalizedCustomerDetails,
-            orderItems: orderItemsArray,
-            totalAmount: calculatedTotal,
-            paymentMode: "cashOnDelivery",
-            paymentStatus: "pending",
-            shipmentStatus: "pending",
-            paymentDetails: {
-              razorpayOrderId: null,
-              razorpayPaymentId: null,
-              razorpaySignature: null,
-            },
+      const createdOrder = await withTransaction(async (session) => {
+        const opts = sessionOptions(session);
+        const built = await validateAndBuildOrderData({
+          customerDetails,
+          cartItems,
+          totalAmount,
+          session,
+        });
+
+        await deductStockAndClearCart({
+          orderItemsArray: built.orderItemsArray,
+          purchasedProductIds: built.purchasedProductIds,
+          userId,
+          deductStock: true,
+          clearCart: true,
+          session,
+        });
+
+        const draftOrder = {
+          _id: new mongoose.Types.ObjectId(),
+          userId,
+          customerDetails: built.normalizedCustomerDetails,
+          orderItems: built.orderItemsArray,
+          totalAmount: built.calculatedTotal,
+          paymentMode: "online",
+          paymentStatus: "paid",
+          fulfillmentStatus: "fulfilled",
+          shipmentStatus: "confirmed",
+          stockDeducted: true,
+          cartCleared: true,
+          paymentDetails: {
+            razorpayOrderId,
+            razorpayPaymentId,
+            razorpaySignature,
+            capturedAmountPaise: verifiedPayment.amountPaise,
+            currency: verifiedPayment.currency,
           },
-        ],
-        sessionOptions(session),
-      );
+          createdAt: new Date(),
+        };
+        draftOrder.invoice = buildInvoiceReceipt(draftOrder);
 
-      return createdOrder;
+        const [saved] = await Order.create([draftOrder], opts);
+        return saved;
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Order placed successfully.",
+        order: createdOrder,
+      });
+    }
+
+    // 2. Cash on Delivery Flow (completely independent of Razorpay)
+    const savedOrder = await createCodOrder({
+      userId,
+      customerDetails,
+      cartItems,
+      totalAmount,
     });
 
     return res.status(201).json({
@@ -506,7 +255,6 @@ export const cancleOrder = async (req, res) => {
     }
 
     order.shipmentStatus = "cancelled";
-
     await order.save();
 
     return res.status(200).json({
@@ -591,7 +339,7 @@ export const getOrderById = async (req, res) => {
 };
 
 // ========================================
-// MARK ONLINE PAYMENT FAILED
+// VERIFY & RECORD PAYMENT FAILURE SAFELY
 // ========================================
 
 export const markPaymentFailed = async (req, res) => {
@@ -606,22 +354,104 @@ export const markPaymentFailed = async (req, res) => {
       return res.status(400).json({ message: "razorpayOrderId is required." });
     }
 
+    const existingOrder = await Order.findOne({
+      "paymentDetails.razorpayOrderId": razorpayOrderId,
+      userId,
+    });
+
+    if (!existingOrder) {
+      return res.status(404).json({ message: "Order not found." });
+    }
+
+    // Never overwrite a paid order as failed
+    if (existingOrder.paymentStatus === "paid") {
+      if (existingOrder.fulfillmentStatus === "fulfilled") {
+        return res.status(200).json({
+          success: true,
+          status: "paid",
+          message: "Order is already paid and confirmed.",
+          order: existingOrder,
+        });
+      }
+      return res.status(200).json({
+        success: true,
+        status: "paid_pending_fulfillment",
+        message: "Payment was captured. Retrying confirmation is available.",
+        order: existingOrder,
+      });
+    }
+
+    // Verify actual payment state with Razorpay before marking failed
+    let paymentCheck;
+    try {
+      paymentCheck = await inspectRazorpayOrderPayments({
+        razorpayOrderId,
+        expectedAmountInRupees: existingOrder.totalAmount,
+      });
+    } catch (rzpErr) {
+      console.error("Unable to verify failure status with Razorpay:", rzpErr);
+      return res.status(200).json({
+        success: true,
+        status: "pending",
+        verifiedFailure: false,
+        message:
+          "Payment status is pending verification with Razorpay. Please check status before retrying.",
+        order: existingOrder,
+      });
+    }
+
+    // If Razorpay actually captured a payment, recover and fulfill it instead of marking failed
+    if (paymentCheck.capturedPayment) {
+      const result = await fulfillPaidOrder({
+        existingOrder,
+        userId,
+        razorpayOrderId,
+        razorpayPaymentId: paymentCheck.capturedPayment.id,
+        verifiedPayment: {
+          id: paymentCheck.capturedPayment.id,
+          status: paymentCheck.capturedPayment.status,
+          amountPaise: Number(paymentCheck.capturedPayment.amount),
+          currency: String(paymentCheck.capturedPayment.currency).toUpperCase(),
+        },
+      });
+
+      return res.status(200).json({
+        success: true,
+        status: "paid",
+        message: "Payment was captured and your order has been confirmed.",
+        order: result.order,
+      });
+    }
+
+    // If an authorization is still in flight, keep pending rather than falsely marking failed
+    if (paymentCheck.hasPendingAuthorization || !paymentCheck.latestFailedPayment) {
+      return res.status(200).json({
+        success: true,
+        status: "pending",
+        verifiedFailure: false,
+        message: "Payment status is currently pending verification.",
+        order: existingOrder,
+      });
+    }
+
+    const failedPayment = paymentCheck.latestFailedPayment;
+    const failureMessage = String(
+      failedPayment.error_description ||
+        reason ||
+        "Payment failed at Razorpay.",
+    ).slice(0, 300);
+
     const updatedOrder = await Order.findOneAndUpdate(
       {
-        "paymentDetails.razorpayOrderId": razorpayOrderId,
-        userId,
+        _id: existingOrder._id,
         paymentStatus: { $ne: "paid" },
       },
       {
         $set: {
           paymentStatus: "failed",
-          failureReason: String(reason || "Payment failed or declined").slice(
-            0,
-            300,
-          ),
-          ...(razorpayPaymentId
-            ? { "paymentDetails.razorpayPaymentId": razorpayPaymentId }
-            : {}),
+          failureReason: failureMessage,
+          "paymentDetails.razorpayPaymentId":
+            failedPayment.id || razorpayPaymentId || null,
         },
       },
       { new: true },
@@ -629,11 +459,104 @@ export const markPaymentFailed = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Payment failure recorded.",
-      order: updatedOrder || null,
+      status: "failed",
+      verifiedFailure: true,
+      message: failureMessage,
+      order: updatedOrder,
     });
   } catch (error) {
     console.error("Mark payment failed error:", error);
-    return res.status(500).json({ message: "Failed to record payment failure." });
+    if (error instanceof OrderHttpError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    return res
+      .status(500)
+      .json({ message: "Failed to verify payment failure status." });
+  }
+};
+
+// ========================================
+// VIEW & DOWNLOAD SAVED ORDER INVOICE
+// ========================================
+
+const resolveDeliveredOrderWithInvoice = async (orderId, userId) => {
+  if (!mongoose.Types.ObjectId.isValid(orderId)) {
+    throw new OrderHttpError(404, "Order not found.");
+  }
+
+  const order = await Order.findOne({ _id: orderId, userId });
+  if (!order) {
+    throw new OrderHttpError(404, "Order not found.");
+  }
+
+  if (order.shipmentStatus !== "delivered") {
+    throw new OrderHttpError(
+      403,
+      "Invoice is available only after the order is delivered.",
+    );
+  }
+
+  if (!order.invoice?.invoiceNumber) {
+    order.invoice = buildInvoiceReceipt(order);
+    await order.save();
+  }
+
+  return order;
+};
+
+export const getOrderInvoice = async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized access." });
+    }
+
+    const order = await resolveDeliveredOrderWithInvoice(
+      req.params.orderId,
+      userId,
+    );
+
+    return res.status(200).json({
+      success: true,
+      orderId: order._id,
+      shipmentStatus: order.shipmentStatus,
+      invoice: order.invoice,
+    });
+  } catch (error) {
+    console.error("Get order invoice error:", error);
+    if (error instanceof OrderHttpError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    return res.status(500).json({ message: "Failed to load order invoice." });
+  }
+};
+
+export const downloadOrderInvoice = async (req, res) => {
+  try {
+    const userId = req.userId;
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized access." });
+    }
+
+    const order = await resolveDeliveredOrderWithInvoice(
+      req.params.orderId,
+      userId,
+    );
+
+    const pdfBuffer = renderInvoicePdfBuffer(order.invoice, order._id);
+    const filename = `ListKaro_Invoice_${order.invoice.invoiceNumber}.pdf`;
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.status(200).send(pdfBuffer);
+  } catch (error) {
+    console.error("Download order invoice error:", error);
+    if (error instanceof OrderHttpError) {
+      return res.status(error.status).json({ message: error.message });
+    }
+    return res
+      .status(500)
+      .json({ message: "Failed to download order invoice." });
   }
 };

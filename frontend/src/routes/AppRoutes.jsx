@@ -23,6 +23,7 @@ const ShoppingCart = React.lazy(() => import("../pages/Cart/ShoppingCart"));
 const OrderSummary = React.lazy(() => import("../pages/Order/OrderSummary"));
 const Payment = React.lazy(() => import("../pages/Order/Payment"));
 const Placed = React.lazy(() => import("../pages/Order/Placed"));
+const Invoice = React.lazy(() => import("../pages/Order/Invoice"));
 const OrderListing = React.lazy(() => import("../pages/Order/OrdersListing"));
 const TrackShipment = React.lazy(() => import("../pages/Order/TrackShipment"));
 const Products = React.lazy(() => import("../pages/Product/Products"));
@@ -81,6 +82,22 @@ export default function AppRoutes() {
           element={
             <ProtectedRoute>
               <Payment />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invoice"
+          element={
+            <ProtectedRoute>
+              <Invoice />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/invoice/:orderId"
+          element={
+            <ProtectedRoute>
+              <Invoice />
             </ProtectedRoute>
           }
         />
