@@ -18,10 +18,10 @@ router.use("/products", productRoutes);
 router.use("/ocr", ocrRoutes);
 router.use("/auth", authRoutes);
 router.use("/newsletter", newsletterRoutes);
-router.use("/payment", paymentRoutes);
-router.use("/order", orderRoutes);
-router.use("/order-email", orderEmailRoutes);
+router.use("/payments", paymentRoutes);
+router.use("/orders", orderRoutes);
+router.use("/order-emails", orderEmailRoutes);
 router.use("/cart", cartRoutes);
-router.use("/address", addressRoutes);
+router.use("/addresses", addressRoutes);
 
 export default router;

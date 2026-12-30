@@ -22,7 +22,10 @@ export const signup = async (req, res) => {
     const { name, email, phone, password } = req.body;
 
     if (!name || !email || !phone || !password) {
-      throw new Error("Please fill all the fields");
+      return res.status(400).json({
+        success: false,
+        message: "Please fill all the fields",
+      });
     }
 
     const userAlreadyExists = await User.findOne({
@@ -31,7 +34,7 @@ export const signup = async (req, res) => {
 
     if (userAlreadyExists) {
       const isEmailExist = userAlreadyExists.email === email;
-      return res.status(400).json({
+      return res.status(409).json({
         success: false,
         message: isEmailExist
           ? "User already exists with your entered email"
@@ -57,7 +60,7 @@ export const signup = async (req, res) => {
     await pendingUser.save();
     await sendVarificationEmail(email, varificationOTP);
 
-    res.status(200).json({
+    res.status(201).json({
       success: true,
       message:
         "Awesome! We just sent you a 6-digit code to verify your account.",
@@ -78,14 +81,14 @@ export const login = async (req, res) => {
   try {
     const user = req.userFromDB || (await User.findOne({ email }));
     if (!user) {
-      return res.status(400).json({
+      return res.status(401).json({
         success: false,
         message: "Invalid credentials",
       });
     }
 
     if (user.isDeleted) {
-      return res.status(400).json({
+      return res.status(403).json({
         success: false,
         message:
           "Your account has been deleted. Please contact the administrator.",
@@ -94,7 +97,7 @@ export const login = async (req, res) => {
 
     const isPasswordValid = await bcryptjs.compare(password, user.password);
     if (!isPasswordValid) {
-      return res.status(400).json({
+      return res.status(401).json({
         success: false,
         message: "Invalid credentials",
       });
@@ -171,9 +174,9 @@ export const varifyEmail = async (req, res) => {
     generateTokenAndSetCookie(res, newUser._id);
     await sendWelcomeEmail(newUser.email, newUser.name);
 
-    return res.status(200).json({
+    res.set("Location", "/api/v1/auth/profile");
+    return res.status(201).json({
       success: true,
-      seccess: true,
       message: "Email verified successfully",
       user: {
         ...newUser._doc,
@@ -197,7 +200,7 @@ export const forgotPassword = async (req, res) => {
   try {
     const user = await User.findOne({ email });
     if (!user) {
-      return res.status(400).json({
+      return res.status(404).json({
         success: false,
         message: "User not found",
       });
@@ -313,6 +316,7 @@ export const checkAuth = async (req, res) => {
       });
     }
     res.status(200).json({
+      success: true,
       user: {
         ...user._doc,
         password: undefined,
@@ -321,7 +325,7 @@ export const checkAuth = async (req, res) => {
     });
   } catch (error) {
     console.log("Error in checkAuth: ", error);
-    res.status(400).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -337,6 +341,7 @@ export const userProfile = async (req, res) => {
       });
     }
     res.status(200).json({
+      success: true,
       user: {
         ...user._doc,
         password: undefined,
@@ -345,7 +350,7 @@ export const userProfile = async (req, res) => {
     });
   } catch (error) {
     console.log("Error in userProfile: ", error);
-    res.status(400).json({ success: false, message: error.message });
+    res.status(500).json({ success: false, message: error.message });
   }
 };
 

@@ -27,6 +27,7 @@ export default function OrderListing() {
         setIsLoading(true);
 
         const data = await orderService.getAllOrders();
+        console.log(data);
 
         // Safe extraction matching your exact backend key structure ("orders")
         if (data && Array.isArray(data.orders)) {
@@ -244,43 +245,58 @@ export default function OrderListing() {
                 {/* Main Content Body: Nested Products Loop */}
                 <div className="p-6 divide-y divide-gray-100 dark:divide-gray-800/50">
                   {order.orderItems &&
-                    order.orderItems.map((item, idx) => (
-                      <div
-                        key={idx}
-                        className={`flex items-center gap-4 ${idx === 0 ? "pb-4" : "py-4"}`}
-                      >
-                        <img
-                          src={
-                            item.image?.[0]?.url ||
-                            "https://images.unsplash.com/photo-1595225476474-87563907a212?w=120"
-                          }
-                          alt={item.name}
-                          className="w-16 h-16 rounded-xl object-cover bg-gray-100 dark:bg-gray-900/40 border border-gray-200/40 dark:border-gray-800/40 shrink-0"
-                        />
-                        <div className="flex-1 min-w-0">
-                          {/* Interactive Clickable Product Title Link */}
-                          <Link
-                            to="/track-shipment"
-                            state={{ orderId: order._id }}
-                            className="inline-block group max-w-full"
-                          >
-                            <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate mb-0.5 capitalize group-hover:text-cyan-500 dark:group-hover:text-cyan-400 transition-colors">
-                              {item.name}
-                            </h4>
-                          </Link>
-                          <p className="text-xs text-gray-400">
-                            Qty: {item.quantity}{" "}
-                            <span className="mx-1.5">•</span> Price: ₹
-                            {item.price}
-                          </p>
+                    order.orderItems.map((item, idx) => {
+                      const isQtyObj =
+                        item.quantity && typeof item.quantity === "object";
+                      const qtyValue = Number(
+                        isQtyObj
+                          ? (item.quantity.value ?? 1)
+                          : (item.quantity ?? 1),
+                      );
+                      const qtyUnit = isQtyObj
+                        ? item.quantity.unit || ""
+                        : "";
+                      const lineTotal = Number(item.price || 0) * qtyValue;
+
+                      return (
+                        <div
+                          key={idx}
+                          className={`flex items-center gap-4 ${idx === 0 ? "pb-4" : "py-4"}`}
+                        >
+                          <img
+                            src={
+                              item.image?.[0]?.url ||
+                              "https://images.unsplash.com/photo-1595225476474-87563907a212?w=120"
+                            }
+                            alt={item.name}
+                            className="w-16 h-16 rounded-xl object-cover bg-gray-100 dark:bg-gray-900/40 border border-gray-200/40 dark:border-gray-800/40 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0">
+                            {/* Interactive Clickable Product Title Link */}
+                            <Link
+                              to="/track-shipment"
+                              state={{ orderId: order._id }}
+                              className="inline-block group max-w-full"
+                            >
+                              <h4 className="text-sm font-bold text-gray-900 dark:text-gray-100 truncate mb-0.5 capitalize group-hover:text-cyan-500 dark:group-hover:text-cyan-400 transition-colors">
+                                {item.name}
+                              </h4>
+                            </Link>
+                            <p className="text-xs text-gray-400">
+                              Qty: {qtyValue}
+                              {qtyUnit ? ` ${qtyUnit}` : ""}
+                              <span className="mx-1.5">•</span> Price: ₹
+                              {item.price}
+                            </p>
+                          </div>
+                          <div className="text-right hidden sm:block">
+                            <span className="text-sm font-black text-gray-900 dark:text-white">
+                              ₹{lineTotal}
+                            </span>
+                          </div>
                         </div>
-                        <div className="text-right hidden sm:block">
-                          <span className="text-sm font-black text-gray-900 dark:text-white">
-                            ₹{item.price}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                 </div>
 
                 {/* Platform Summary Footer Action Deck Container */}

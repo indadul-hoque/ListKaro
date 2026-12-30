@@ -5,7 +5,8 @@ import corsOptions from "./config/cors.config.js";
 import { env } from "./config/env.js";
 import apiRoutes from "./routes/index.js";
 import errorMiddleware from "./middlewares/error.middleware.js";
-
+import { handleRazorpayWebhook } from "./modules/orders/payment.controller.js";
+import { apiMetrics } from "./middlewares/apiMatrices.middleware.js";
 const app = express();
 
 // Trust first proxy (Render, Railway, Nginx, etc.) so secure cookies work properly
@@ -16,11 +17,16 @@ if (env.isProduction) {
 app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
 
+if (process.env.NODE_ENV === "development") app.use(apiMetrics);
+
 app.use(
   express.json({
     limit: "16kb",
     verify: (req, _res, buf) => {
-      if (req.originalUrl?.startsWith("/api/payment/webhook")) {
+      if (
+        req.originalUrl?.startsWith("/api/v1/payments/webhook") ||
+        req.originalUrl?.startsWith("/api/payment/webhook")
+      ) {
         req.rawBody = buf;
       }
     },
@@ -38,8 +44,11 @@ app.get("/health", (req, res) => {
   });
 });
 
-// Unified API entry point
-app.use("/api", apiRoutes);
+// Backward-compatible webhook path for existing Razorpay dashboard configs
+app.post("/api/payment/webhook", handleRazorpayWebhook);
+
+// Versioned REST API entry point
+app.use("/api/v1", apiRoutes);
 
 // JSON 404 fallback for unmatched routes
 app.use((req, res) => {

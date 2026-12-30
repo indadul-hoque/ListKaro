@@ -8,8 +8,8 @@ import {
 
 const router = express.Router();
 
-router.post("/create-order", verifyToken, createRazorpayOrder);
-router.get("/reconcile/:razorpayOrderId", verifyToken, reconcilePaymentOrder);
+router.post("/orders", verifyToken, createRazorpayOrder);
+router.get("/orders/:razorpayOrderId/reconcile", verifyToken, reconcilePaymentOrder);
 router.post("/webhook", handleRazorpayWebhook);
 
 export default router;

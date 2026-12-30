@@ -31,9 +31,13 @@ export const saveDeliveryAddress = async (req, res) => {
       email,
     });
 
-    res
-      .status(201)
-      .json({ message: "Address saved successfully.", address: savedAddress });
+    res.set("Location", `/api/v1/addresses/${savedAddress._id}`);
+    res.status(201).json({
+      success: true,
+      message: "Address saved successfully.",
+      address: savedAddress,
+      data: savedAddress,
+    });
   } catch (error) {
     console.error("Address save error:", error);
     if (error.name === "ValidationError") {
@@ -52,13 +56,14 @@ export const getAllAddress = async (req, res) => {
 
     const addresses = await Addresses.find({ userId });
 
-    if (!addresses.length) {
-      return res.status(404).json({ message: "No address found." });
-    }
-
     res.status(200).json({
-      message: "Address fetched succfully.",
+      success: true,
+      message:
+        addresses.length > 0
+          ? "Addresses fetched successfully."
+          : "No addresses saved yet.",
       addresses,
+      data: addresses,
     });
   } catch (error) {
     console.error("Get all address error:", error);
@@ -88,8 +93,10 @@ export const updateDeliveryAddress = async (req, res) => {
     }
 
     res.status(200).json({
+      success: true,
       message: "Address updated successfully.",
       address,
+      data: address,
     });
   } catch (error) {
     console.error("Address update error:", error);
@@ -119,8 +126,10 @@ export const deleteDeliveryAddress = async (req, res) => {
     }
 
     res.status(200).json({
+      success: true,
       message: "Address deleted successfully.",
       address,
+      data: address,
     });
   } catch (error) {
     console.error("Address delete error:", error);

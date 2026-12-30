@@ -229,7 +229,7 @@ export default function Products() {
   const handleAddToCart = async (product, qty = 1) => {
     if (!requireAuth()) return false;
     try {
-      await addToCart(product._id, qty);
+      await addToCart(product._id, Number(qty) || 1);
       toast.success(`Added ${product.name} to cart`);
       return true;
     } catch (err) {

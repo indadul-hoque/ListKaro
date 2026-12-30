@@ -22,14 +22,14 @@ describe('User Controllers - signup', () => {
 
     await signup(req, res);
 
-    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       success: false,
       message: 'Please fill all the fields'
     }));
   });
 
-  it('should return 400 if user already exists', async () => {
+  it('should return 409 if user already exists', async () => {
     const req = { 
       body: { name: 'John', email: 'john@example.com', phone: '1234567890', password: 'password123' } 
     };
@@ -42,7 +42,7 @@ describe('User Controllers - signup', () => {
 
     await signup(req, res);
 
-    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.status).toHaveBeenCalledWith(409);
     expect(res.json).toHaveBeenCalledWith({
       success: false,
       message: "User already exists with your entered email"
@@ -67,7 +67,7 @@ describe('User Controllers - signup', () => {
 
     await signup(req, res);
 
-    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       success: true,
       email: 'jane@example.com'

@@ -19,7 +19,19 @@ const orderSchema = new mongoose.Schema(
         _id: { type: mongoose.Schema.Types.ObjectId, required: true },
         name: { type: String, required: true },
         price: { type: Number, required: true },
-        quantity: { type: Number, required: true, default: 1 },
+        quantity: {
+          value: {
+            type: Number,
+            required: true,
+            default: 1,
+          },
+          unit: {
+            type: String,
+            enum: ["kg", "g", "litre", "ml", "pcs"],
+            required: true,
+            default: "pcs",
+          },
+        },
         category: String,
         source: String,
         image: [
@@ -75,6 +87,11 @@ const orderSchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+    orderConfirmed: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     invoice: {
       invoiceNumber: { type: String, default: null },
       generatedAt: { type: Date, default: null },
@@ -98,6 +115,7 @@ const orderSchema = new mongoose.Schema(
           name: String,
           category: String,
           quantity: Number,
+          unit: String,
           unitPrice: Number,
           lineTotal: Number,
         },

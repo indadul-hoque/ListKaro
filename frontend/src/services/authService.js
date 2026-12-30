@@ -30,7 +30,7 @@ const authService = {
   },
 
   checkAuth: async () => {
-    const response = await axiosClient.get("/auth/check-auth");
+    const response = await axiosClient.get("/auth/me");
     return response.data;
   },
 
@@ -47,12 +47,12 @@ const authService = {
   },
 
   getUserProfile: async () => {
-    const response = await axiosClient.get("/auth/user-profile");
+    const response = await axiosClient.get("/auth/profile");
     return response.data;
   },
 
   changePassword: async ({ oldPassword, newPassword, confirmPassword }) => {
-    const response = await axiosClient.post("/auth/change-password", {
+    const response = await axiosClient.patch("/auth/password", {
       oldPassword,
       newPassword,
       confirmPassword,
@@ -61,7 +61,7 @@ const authService = {
   },
 
   deleteUser: async () => {
-    const response = await axiosClient.delete("/auth/delete-user");
+    const response = await axiosClient.delete("/auth/account");
     return response.data;
   },
 };

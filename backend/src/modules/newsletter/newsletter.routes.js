@@ -3,6 +3,6 @@ import { subscribeNewsletter } from "./newsletter.controller.js";
 
 const router = express.Router();
 
-router.post("/subscribe", subscribeNewsletter);
+router.post("/subscriptions", subscribeNewsletter);
 
 export default router;

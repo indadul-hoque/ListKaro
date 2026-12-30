@@ -12,7 +12,10 @@ import {
   buildInvoiceReceipt,
   renderInvoicePdfBuffer,
 } from "./order.helper.js";
-import { withTransaction, sessionOptions } from "../../utils/withTransaction.js";
+import {
+  withTransaction,
+  sessionOptions,
+} from "../../utils/withTransaction.js";
 
 // ========================================
 // PLACE / CONFIRM ORDER
@@ -46,7 +49,7 @@ export const placeOrder = async (req, res) => {
     const normalizedPaymentMode =
       paymentMode === "cod" ? "cashOnDelivery" : paymentMode;
 
-    // 1. Online Payment Confirmation Flow
+    // Online Payment Confirmation Flow
     if (normalizedPaymentMode === "online") {
       if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
         return res.status(400).json({
@@ -166,6 +169,7 @@ export const placeOrder = async (req, res) => {
         return saved;
       });
 
+      res.set?.("Location", `/api/v1/orders/${createdOrder._id}`);
       return res.status(201).json({
         success: true,
         message: "Order placed successfully.",
@@ -181,6 +185,7 @@ export const placeOrder = async (req, res) => {
       totalAmount,
     });
 
+    res.set?.("Location", `/api/v1/orders/${savedOrder._id}`);
     return res.status(201).json({
       success: true,
       message: "Order placed successfully.",
@@ -234,13 +239,15 @@ export const cancleOrder = async (req, res) => {
     }
 
     if (order.shipmentStatus === "cancelled") {
-      return res.status(400).json({
+      return res.status(409).json({
+        success: false,
         message: "Order is already cancelled.",
       });
     }
 
     if (order.shipmentStatus === "delivered") {
-      return res.status(400).json({
+      return res.status(409).json({
+        success: false,
         message: "Order is already delivered.",
       });
     }
@@ -248,7 +255,8 @@ export const cancleOrder = async (req, res) => {
     const doNotCancelOrder = ["preparing", "outForDelivery"];
 
     if (doNotCancelOrder.includes(order.shipmentStatus)) {
-      return res.status(400).json({
+      return res.status(409).json({
+        success: false,
         message:
           "Order cannot be cancelled as it is already being prepared or out for delivery.",
       });
@@ -258,7 +266,9 @@ export const cancleOrder = async (req, res) => {
     await order.save();
 
     return res.status(200).json({
+      success: true,
       message: "Order cancelled successfully.",
+      order,
     });
   } catch (error) {
     console.error("Order cancellation error:", error);
@@ -283,12 +293,43 @@ export const getAllOrders = async (req, res) => {
       });
     }
 
-    const orders = await Order.find({ userId }).sort({ createdAt: -1 });
+    const isPaginated =
+      req.query?.page !== undefined || req.query?.limit !== undefined;
+    const filter = {
+      userId,
+      orderConfirmed: true,
+      shipmentStatus: { $ne: "cancelled" },
+    };
+
+    const query = Order.find(filter).sort({ createdAt: -1 });
+    const currentPage = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const perPage = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 10));
+    if (isPaginated) {
+      query.skip((currentPage - 1) * perPage).limit(perPage);
+    }
+
+    const [orders, totalOrders] = await Promise.all([
+      query,
+      isPaginated ? Order.countDocuments(filter) : Promise.resolve(null),
+    ]);
+    const total = totalOrders ?? orders.length;
 
     return res.status(200).json({
+      success: true,
       message: "Your orders fetched successfully.",
-      totalOrders: orders.length,
+      totalOrders: total,
       orders,
+      data: orders,
+      ...(isPaginated
+        ? {
+            pagination: {
+              total,
+              page: currentPage,
+              limit: perPage,
+              totalPages: Math.max(1, Math.ceil(total / perPage)),
+            },
+          }
+        : {}),
     });
   } catch (error) {
     console.error("Get user orders error:", error);
@@ -424,7 +465,10 @@ export const markPaymentFailed = async (req, res) => {
     }
 
     // If an authorization is still in flight, keep pending rather than falsely marking failed
-    if (paymentCheck.hasPendingAuthorization || !paymentCheck.latestFailedPayment) {
+    if (
+      paymentCheck.hasPendingAuthorization ||
+      !paymentCheck.latestFailedPayment
+    ) {
       return res.status(200).json({
         success: true,
         status: "pending",

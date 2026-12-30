@@ -16,10 +16,11 @@ const productSchema = new mongoose.Schema({
     required: [true, "Please enter product price"],
     min: [0, "Price cannot be less than 0"],
   },
-  quantity: {
+  sellingUnit: {
     value: {
       type: Number,
       required: true,
+      min: 0.01,
       default: 1,
     },
     unit: {
@@ -48,15 +49,22 @@ const productSchema = new mongoose.Schema({
     },
   ],
   category: {
-    type: String,
-    required: [true, "Please enter product category"],
-    trim: true,
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Category",
+    required: true,
   },
   stock: {
-    type: Number,
-    required: [true, "Please enter product stock"],
-    min: [0, "Stock cannot be less than 0"],
-    default: 0,
+    value: {
+      type: Number,
+      required: true,
+      default: 0,
+      min: 0,
+    },
+    unit: {
+      type: String,
+      required: true,
+      enum: ["kg", "g", "litre", "ml", "pcs"],
+    },
   },
   noOfReviews: {
     type: Number,

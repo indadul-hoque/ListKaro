@@ -4,7 +4,7 @@ import http from "http";
 const PORT = process.env.PORT || 5000;
 const HOST = process.env.HOST || "localhost";
 const BASE_URL = `http://${HOST}:${PORT}`;
-const LOGIN_URL = `${BASE_URL}/api/auth/login`;
+const LOGIN_URL = `${BASE_URL}/api/v1/auth/login`;
 
 // User credentials to test
 // const TEST_EMAIL = process.env.TEST_EMAIL || "testuser@example.com";

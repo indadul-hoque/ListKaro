@@ -43,7 +43,15 @@ export default function ProductQuickViewModal({
 
   if (!product) return null;
 
-  const stock = Number(product.stock ?? 0);
+  const stock =
+    product.stock && typeof product.stock === "object"
+      ? Number(product.stock.value ?? 0)
+      : Number(product.stock ?? 0);
+  const unitInfo = product.sellingUnit || product.quantity;
+  const categoryLabel =
+    typeof product.category === "object"
+      ? product.category?.name || "Grocery"
+      : product.category || "Grocery";
   const isOutOfStock = stock <= 0;
   const maxAllowed = Math.max(1, Math.min(stock, 10));
   const imageUrl = !imgError ? product.image?.[0]?.url : null;
@@ -102,7 +110,7 @@ export default function ProductQuickViewModal({
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-3 pr-9">
               <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400">
-                {product.category || "Grocery"}
+                {categoryLabel}
               </span>
               <span
                 className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
@@ -142,8 +150,8 @@ export default function ProductQuickViewModal({
                 <span>
                   Pack:{" "}
                   <strong className="text-gray-200">
-                    {product.quantity?.value || 1}{" "}
-                    {product.quantity?.unit || "pcs"}
+                    {unitInfo?.value || 1}{" "}
+                    {unitInfo?.unit || "pcs"}
                   </strong>
                 </span>
               </div>

@@ -1,10 +1,11 @@
 import express from "express";
 import { env, getFrontendBaseUrl } from "../../config/env.js";
 import { mailTransporter } from "../../services/email/mail.transporter.js";
+import { verifyToken } from "../../middlewares/auth.middleware.js";
 
 const orderEmail = express.Router();
 
-orderEmail.post("/sendconfirmationemail", async (req, res) => {
+orderEmail.post("/confirmation", verifyToken, async (req, res) => {
   const { to, name, items, total, address, zip, email, phone } = req.body;
 
   const itemList = (items || [])

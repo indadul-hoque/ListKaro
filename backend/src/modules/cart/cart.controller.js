@@ -1,21 +1,72 @@
+import mongoose from "mongoose";
 import Cart from "./cart.model.js";
 import Product from "../products/product.model.js";
+import Category from "../category/category.model.js";
 
-const formatCartProducts = (products = []) =>
-  products
-    .filter((item) => item.productId && item.productId._id)
-    .map((item) => ({
-      _id: item.productId._id,
-      name: item.productId.name,
-      price: item.productId.price,
-      image: item.productId.image,
-      category: item.productId.category,
-      stock: item.productId.stock,
-      unitQuantity: item.productId.quantity,
+const getProductStockValue = (product) =>
+  product?.stock && typeof product.stock === "object"
+    ? Number(product.stock.value ?? 0)
+    : Number(product?.stock ?? 0);
+
+const getProductSellingUnit = (product) =>
+  product?.sellingUnit?.unit
+    ? product.sellingUnit
+    : product?.quantity?.unit
+      ? product.quantity
+      : { value: 1, unit: "pcs" };
+
+const formatCartProducts = async (products = []) => {
+  const validItems = products.filter((item) => item.productId && item.productId._id);
+  const categoryIds = Array.from(
+    new Set(
+      validItems
+        .map((item) => item.productId.category)
+        .filter(
+          (cat) =>
+            cat &&
+            (cat instanceof mongoose.Types.ObjectId ||
+              (typeof cat === "string" && mongoose.Types.ObjectId.isValid(cat))),
+        )
+        .map((cat) => String(cat)),
+    ),
+  );
+
+  const categoryNameMap = new Map();
+  if (categoryIds.length > 0) {
+    const docs = await Category.find({ _id: { $in: categoryIds } })
+      .select("name")
+      .lean();
+    for (const doc of docs) {
+      categoryNameMap.set(String(doc._id), doc.name);
+    }
+  }
+
+  return validItems.map((item) => {
+    const prod = item.productId;
+    const rawCat = prod.category;
+    const categoryName =
+      typeof rawCat === "object" && rawCat?.name
+        ? rawCat.name
+        : rawCat && categoryNameMap.has(String(rawCat))
+          ? categoryNameMap.get(String(rawCat))
+          : typeof rawCat === "string" && !mongoose.Types.ObjectId.isValid(rawCat)
+            ? rawCat
+            : "Grocery";
+
+    return {
+      _id: prod._id,
+      name: prod.name,
+      price: prod.price,
+      image: prod.image,
+      category: categoryName,
+      stock: getProductStockValue(prod),
+      unitQuantity: getProductSellingUnit(prod),
       quantity: item.quantity,
-      description: item.productId.description || "",
+      description: prod.description || "",
       source: item.source || "manual",
-    }));
+    };
+  });
+};
 
 export const addToCart = async (req, res) => {
   try {
@@ -45,13 +96,14 @@ export const addToCart = async (req, res) => {
       });
     }
 
-    if (product.stock < requestedQty) {
+    const availableStock = getProductStockValue(product);
+    if (availableStock < requestedQty) {
       return res.status(400).json({
         success: false,
         message:
-          product.stock === 0
+          availableStock === 0
             ? "This product is currently out of stock"
-            : `Only ${product.stock} left in stock`,
+            : `Only ${availableStock} left in stock`,
       });
     }
 
@@ -69,10 +121,10 @@ export const addToCart = async (req, res) => {
 
       if (existingProductIndex > -1) {
         const nextQty = cart.products[existingProductIndex].quantity + requestedQty;
-        if (nextQty > product.stock) {
+        if (nextQty > availableStock) {
           return res.status(400).json({
             success: false,
-            message: `Only ${product.stock} available in stock`,
+            message: `Only ${availableStock} available in stock`,
           });
         }
         cart.products[existingProductIndex].quantity = nextQty;
@@ -89,7 +141,7 @@ export const addToCart = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Product added to cart successfully",
-      data: formatCartProducts(populatedCart.products),
+      data: await formatCartProducts(populatedCart.products),
     });
   } catch (error) {
     console.error("Error adding to cart:", error);
@@ -121,7 +173,7 @@ export const getUserCart = async (req, res) => {
       });
     }
 
-    const formattedProducts = formatCartProducts(cart.products);
+    const formattedProducts = await formatCartProducts(cart.products);
 
     if (formattedProducts.length === 0) {
       return res.status(200).json({
@@ -187,10 +239,11 @@ export const updateCartItemQuantity = async (req, res) => {
           message: "Product not found",
         });
       }
-      if (nextQty > product.stock) {
+      const availableStock = getProductStockValue(product);
+      if (nextQty > availableStock) {
         return res.status(400).json({
           success: false,
-          message: `Only ${product.stock} available in stock`,
+          message: `Only ${availableStock} available in stock`,
         });
       }
 
@@ -212,7 +265,7 @@ export const updateCartItemQuantity = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Cart updated successfully",
-      data: formatCartProducts(populatedCart?.products || []),
+      data: await formatCartProducts(populatedCart?.products || []),
     });
   } catch (error) {
     console.error("Error updating cart quantity:", error);
@@ -255,7 +308,7 @@ export const removeItemFromCart = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "Product removed from cart successfully",
-      data: formatCartProducts(updatedCart.products),
+      data: await formatCartProducts(updatedCart.products),
     });
   } catch (error) {
     console.error("Error removing item from cart:", error);

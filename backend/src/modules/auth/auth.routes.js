@@ -16,14 +16,14 @@ import {
 
 const router = express.Router();
 
-router.get("/check-auth", verifyToken, checkAuth);
+router.get("/me", verifyToken, checkAuth);
 router.post("/signup", signup);
 router.post("/login", checkEmailVerification, login);
 router.post("/logout", logout);
-router.get("/user-profile", verifyToken, userProfile);
-router.post("/change-password", verifyToken, changePassword);
+router.get("/profile", verifyToken, userProfile);
+router.patch("/password", verifyToken, changePassword);
 router.post("/verify-email", varifyEmail);
-router.delete("/delete-user", verifyToken, softDeleteUser);
+router.delete("/account", verifyToken, softDeleteUser);
 router.post("/forgot-password", forgotPassword);
 router.post("/reset-password/:token", resetPassword);
 

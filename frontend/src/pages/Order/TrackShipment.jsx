@@ -222,71 +222,85 @@ export default function TrackShipment() {
                 {(orderData.orderItems || orderData.items) &&
                 (orderData.orderItems || orderData.items).length > 0 ? (
                   (orderData.orderItems || orderData.items).map(
-                    (item, index) => (
-                      <div
-                        key={item._id || index}
-                        className="flex items-center gap-4 pt-4 first:pt-0"
-                      >
-                        {/* Product Image / Fallback Container */}
-                        <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center overflow-hidden border border-gray-200 dark:border-gray-700/50 shrink-0">
-                          {item.image?.[0]?.url ||
-                          item.image ||
-                          item.product?.image ? (
-                            <img
-                              src={
-                                item.image?.[0]?.url ||
-                                item.image ||
-                                item.product?.image
-                              }
-                              alt={
-                                item.name ||
+                    (item, index) => {
+                      const isQtyObj =
+                        item.quantity && typeof item.quantity === "object";
+                      const qtyValue = Number(
+                        isQtyObj
+                          ? (item.quantity.value ?? 1)
+                          : (item.quantity ?? 1),
+                      );
+                      const qtyUnit = isQtyObj
+                        ? item.quantity.unit || ""
+                        : "";
+
+                      return (
+                        <div
+                          key={item._id || index}
+                          className="flex items-center gap-4 pt-4 first:pt-0"
+                        >
+                          {/* Product Image / Fallback Container */}
+                          <div className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 flex items-center justify-center overflow-hidden border border-gray-200 dark:border-gray-700/50 shrink-0">
+                            {item.image?.[0]?.url ||
+                            item.image ||
+                            item.product?.image ? (
+                              <img
+                                src={
+                                  item.image?.[0]?.url ||
+                                  item.image ||
+                                  item.product?.image
+                                }
+                                alt={
+                                  item.name ||
+                                  item.title ||
+                                  item.product?.title ||
+                                  "Product"
+                                }
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                  e.currentTarget.parentElement?.classList.add(
+                                    "bg-gray-100",
+                                  );
+                                }}
+                              />
+                            ) : (
+                              <ImageIcon size={20} className="text-gray-400" />
+                            )}
+                          </div>
+
+                          {/* Product Text Meta */}
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-sm font-bold text-gray-900 dark:text-white truncate capitalize">
+                              {/* Safe fallback chain for product title/name */}
+                              {item.name ||
                                 item.title ||
                                 item.product?.title ||
-                                "Product"
-                              }
-                              className="w-full h-full object-cover"
-                              onError={(e) => {
-                                e.currentTarget.style.display = "none";
-                                e.currentTarget.parentElement?.classList.add(
-                                  "bg-gray-100",
-                                );
-                              }}
-                            />
-                          ) : (
-                            <ImageIcon size={20} className="text-gray-400" />
-                          )}
-                        </div>
-
-                        {/* Product Text Meta */}
-                        <div className="flex-1 min-w-0">
-                          <h4 className="text-sm font-bold text-gray-900 dark:text-white truncate capitalize">
-                            {/* Safe fallback chain for product title/name */}
-                            {item.name ||
-                              item.title ||
-                              item.product?.title ||
-                              "Unnamed Product"}
-                          </h4>
-                          <p className="text-xs text-gray-400 mt-0.5">
-                            Qty:{" "}
-                            <span className="font-semibold text-gray-700 dark:text-gray-300">
-                              {item.quantity || 1}
-                            </span>
-                          </p>
-                        </div>
-
-                        {/* Price Allocation */}
-                        <div className="text-right">
-                          <span className="text-sm font-black text-gray-900 dark:text-white">
-                            ₹{item.price * (item.quantity || 1) || 0}
-                          </span>
-                          {item.quantity > 1 && (
-                            <p className="text-[10px] text-gray-400">
-                              ₹{item.price} each
+                                "Unnamed Product"}
+                            </h4>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              Qty:{" "}
+                              <span className="font-semibold text-gray-700 dark:text-gray-300">
+                                {qtyValue}
+                                {qtyUnit ? ` ${qtyUnit}` : ""}
+                              </span>
                             </p>
-                          )}
+                          </div>
+
+                          {/* Price Allocation */}
+                          <div className="text-right">
+                            <span className="text-sm font-black text-gray-900 dark:text-white">
+                              ₹{Number(item.price || 0) * qtyValue}
+                            </span>
+                            {qtyValue > 1 && (
+                              <p className="text-[10px] text-gray-400">
+                                ₹{item.price} each
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ),
+                      );
+                    },
                   )
                 ) : (
                   <p className="text-xs text-gray-400 py-2">

@@ -18,7 +18,6 @@ const ForgotPasswordPage = React.lazy(
 const ResetPasswordPage = React.lazy(
   () => import("../pages/EmailPassword/ResetPasswordPage"),
 );
-const Dashboard = React.lazy(() => import("../adminpanel/Dashboard"));
 const ShoppingCart = React.lazy(() => import("../pages/Cart/ShoppingCart"));
 const OrderSummary = React.lazy(() => import("../pages/Order/OrderSummary"));
 const Payment = React.lazy(() => import("../pages/Order/Payment"));
@@ -55,7 +54,6 @@ export default function AppRoutes() {
         <Route path="/signup" element={<Signup />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
-        <Route path="/adminpanel" element={<Dashboard />} />
         <Route path="/shopping-cart" element={<ShoppingCart />} />
         <Route path="/products" element={<Products />} />
         <Route path="/product/:id" element={<ProductDetails />} />

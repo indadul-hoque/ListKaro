@@ -3,6 +3,6 @@ import { searchProduct } from "./search.controller.js";
 
 const router = express.Router();
 
-router.get("/searchProducts", searchProduct);
+router.get("/products", searchProduct);
 
 export default router;

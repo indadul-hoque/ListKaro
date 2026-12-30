@@ -22,6 +22,7 @@ const ShoppingCart = () => {
     loading,
     error,
   } = useCartStore();
+  console.log(cartItems);
   const { isAuthenticated } = useAuthStore();
 
   const navigate = useNavigate();

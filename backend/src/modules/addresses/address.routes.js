@@ -9,9 +9,10 @@ import {
 
 const router = express.Router();
 
-router.post("/save-address", verifyToken, saveDeliveryAddress);
-router.get("/get-all-address", verifyToken, getAllAddress);
-router.put("/update-address/:addressId", verifyToken, updateDeliveryAddress);
-router.delete("/delete-address/:addressId", verifyToken, deleteDeliveryAddress);
+router.get("/", verifyToken, getAllAddress);
+router.post("/", verifyToken, saveDeliveryAddress);
+router.put("/:addressId", verifyToken, updateDeliveryAddress);
+router.patch("/:addressId", verifyToken, updateDeliveryAddress);
+router.delete("/:addressId", verifyToken, deleteDeliveryAddress);
 
 export default router;

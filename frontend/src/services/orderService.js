@@ -3,70 +3,62 @@ import axiosClient from "../api/axiosClient";
 const orderService = {
   // Orders
   placeOrder: async (payload) => {
-    return axiosClient.post("/order", payload);
+    return axiosClient.post("/orders", payload);
   },
 
   markPaymentFailed: async (payload) => {
-    const response = await axiosClient.post("/order/payment-failed", payload);
+    const response = await axiosClient.post("/orders/payment-failed", payload);
     return response.data;
   },
 
-  getAllOrders: async () => {
-    const response = await axiosClient.get("/order/get-all-orders");
+  getAllOrders: async (params = {}) => {
+    const response = await axiosClient.get("/orders", { params });
     return response.data;
   },
 
   getOrderById: async (orderId) => {
-    const response = await axiosClient.get(`/order/get-order-by-id/${orderId}`);
+    const response = await axiosClient.get(`/orders/${orderId}`);
     return response.data;
   },
 
   getOrderInvoice: async (orderId) => {
-    const response = await axiosClient.get(`/order/${orderId}/invoice`);
+    const response = await axiosClient.get(`/orders/${orderId}/invoice`);
     return response.data;
   },
 
   downloadOrderInvoicePdf: async (orderId) => {
-    const response = await axiosClient.get(`/order/${orderId}/invoice/download`, {
+    const response = await axiosClient.get(`/orders/${orderId}/invoice/download`, {
       responseType: "blob",
     });
     return response.data;
   },
 
   cancelOrder: async (orderId) => {
-    const response = await axiosClient.put(
-      `/order/cancel-order/${orderId}`,
-      {},
-    );
+    const response = await axiosClient.patch(`/orders/${orderId}/cancel`, {});
     return response.data;
   },
 
   // Delivery Addresses
   getAllAddresses: async () => {
-    const response = await axiosClient.get("/address/get-all-address");
+    const response = await axiosClient.get("/addresses");
     return response.data;
   },
 
   saveAddress: async (addressData) => {
-    const response = await axiosClient.post(
-      "/address/save-address",
-      addressData,
-    );
+    const response = await axiosClient.post("/addresses", addressData);
     return response.data;
   },
 
   updateAddress: async (addressId, addressData) => {
-    const response = await axiosClient.put(
-      `/address/update-address/${addressId}`,
+    const response = await axiosClient.patch(
+      `/addresses/${addressId}`,
       addressData,
     );
     return response.data;
   },
 
   deleteAddress: async (addressId) => {
-    const response = await axiosClient.delete(
-      `/address/delete-address/${addressId}`,
-    );
+    const response = await axiosClient.delete(`/addresses/${addressId}`);
     return response.data;
   },
 
@@ -76,27 +68,29 @@ const orderService = {
       typeof payloadOrPrice === "object" && payloadOrPrice !== null
         ? payloadOrPrice
         : { price: payloadOrPrice };
-    const response = await axiosClient.post("/payment/create-order", body);
+    const response = await axiosClient.post("/payments/orders", body);
     return response.data;
   },
 
   reconcilePaymentOrder: async (razorpayOrderId) => {
     const response = await axiosClient.get(
-      `/payment/reconcile/${encodeURIComponent(razorpayOrderId)}`,
+      `/payments/orders/${encodeURIComponent(razorpayOrderId)}/reconcile`,
     );
     return response.data;
   },
 
   sendConfirmationEmail: async (payload) => {
     const response = await axiosClient.post(
-      "/order-email/sendconfirmationemail",
+      "/order-emails/confirmation",
       payload,
     );
     return response.data;
   },
 
   subscribeNewsletter: async (email) => {
-    const response = await axiosClient.post("/newsletter/subscribe", { email });
+    const response = await axiosClient.post("/newsletter/subscriptions", {
+      email,
+    });
     return response.data;
   },
 };

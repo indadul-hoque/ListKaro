@@ -36,10 +36,17 @@ export default function ProductCard({
   const [imgError, setImgError] = useState(false);
   const [mutating, setMutating] = useState(false);
 
-  const stock = Number(product.quantity?.value ?? 0);
+  const stock =
+    product.stock && typeof product.stock === "object"
+      ? Number(product.stock.value ?? 0)
+      : Number(product.stock ?? 0);
   const isOutOfStock = stock <= 0;
   const isLowStock = stock > 0 && stock <= 5;
-  const unitLabel = formatUnitLabel(product.quantity);
+  const unitLabel = formatUnitLabel(product.sellingUnit || product.quantity);
+  const categoryLabel =
+    typeof product.category === "object"
+      ? product.category?.name || "Grocery"
+      : product.category || "Grocery";
   const imageUrl = !imgError ? product.image?.[0]?.url : null;
   const ratingValue = Number(product.ratings ?? 0);
   const reviewCount = Number(
@@ -105,7 +112,7 @@ export default function ProductCard({
         {/* Top Left Badges */}
         <div className="absolute top-2.5 left-2.5 flex flex-col gap-1.5 items-start">
           <span className="bg-slate-950/90 text-cyan-400 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full backdrop-blur-sm">
-            {product.category || "Grocery"}
+            {categoryLabel}
           </span>
           {isLowStock && (
             <span className="bg-amber-500 text-black text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-sm">

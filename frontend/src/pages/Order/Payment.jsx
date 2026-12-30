@@ -1,10 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
-import { orderService } from "../../services";
-import { useCartStore } from "../../store/authStore";
-import { getApiErrorMessage } from "../../api/errorHandler";
-import { currentConfig } from "../../config/env";
 import {
   CreditCard,
   Truck,
@@ -20,11 +16,58 @@ import {
   Clock,
   RefreshCw,
 } from "lucide-react";
+import { orderService } from "../../services";
+import { useCartStore } from "../../store/authStore";
+import { getApiErrorMessage } from "../../api/errorHandler";
+import { currentConfig } from "../../config/env";
 import CheckoutItemCard from "./components/CheckoutItemCard";
 
 const CHECKOUT_STORAGE_KEY = "listkaro_checkout";
 const PENDING_PAYMENT_KEY = "listkaro_pending_payment";
 const LAST_ORDER_STORAGE_KEY = "listkaro_last_order";
+
+const ALLOWED_QUANTITY_UNITS = new Set(["kg", "g", "litre", "ml", "pcs"]);
+const UNIT_ALIASES = {
+  gm: "g",
+  grams: "g",
+  gram: "g",
+  kilogram: "kg",
+  kilograms: "kg",
+  kgs: "kg",
+  l: "litre",
+  ltr: "litre",
+  litres: "litre",
+  liter: "litre",
+  liters: "litre",
+  millilitre: "ml",
+  milliliters: "ml",
+  pc: "pcs",
+  piece: "pcs",
+  pieces: "pcs",
+  unit: "pcs",
+  units: "pcs",
+};
+
+const getItemQtyValue = (item) => {
+  const rawQty = item?.quantity;
+  return rawQty && typeof rawQty === "object"
+    ? Number(rawQty.value) || 1
+    : Number(rawQty) || 1;
+};
+
+const getItemQtyUnit = (item) => {
+  const rawQty = item?.quantity;
+  const rawUnit = String(
+    (rawQty && typeof rawQty === "object" && rawQty.unit) ||
+      item?.unitQuantity?.unit ||
+      item?.unit ||
+      "pcs",
+  )
+    .trim()
+    .toLowerCase();
+  const normalized = UNIT_ALIASES[rawUnit] || rawUnit;
+  return ALLOWED_QUANTITY_UNITS.has(normalized) ? normalized : "pcs";
+};
 
 const readSessionJson = (key) => {
   try {
@@ -52,7 +95,13 @@ export default function Payment() {
   const navigate = useNavigate();
   const { fetchCartItems } = useCartStore();
 
-  const storedCheckout = useMemo(() => readSessionJson(CHECKOUT_STORAGE_KEY), []);
+  // --------------------------------------------------------------------------
+  // 1. CHECKOUT DATA & UI STATE
+  // --------------------------------------------------------------------------
+  const storedCheckout = useMemo(
+    () => readSessionJson(CHECKOUT_STORAGE_KEY),
+    [],
+  );
   const checkoutData = state?.cartItems?.length ? state : storedCheckout;
 
   const formData = checkoutData?.formData || null;
@@ -63,20 +112,27 @@ export default function Payment() {
   const totalAmount = useMemo(
     () =>
       checkoutData?.totalAmount ??
-      cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0),
+      cartItems.reduce(
+        (sum, item) => sum + Number(item.price || 0) * getItemQtyValue(item),
+        0,
+      ),
     [checkoutData, cartItems],
   );
 
-  const initialPending = useMemo(() => readSessionJson(PENDING_PAYMENT_KEY), []);
+  const initialPending = useMemo(
+    () => readSessionJson(PENDING_PAYMENT_KEY),
+    [],
+  );
 
   const [paymentMode, setPaymentMode] = useState("online");
-  const [submitting, setSubmitting] = useState(false);
-  const [confirmingOrder, setConfirmingOrder] = useState(false);
-  const [reconciling, setReconciling] = useState(false);
+  const [submitting, setSubmitting] = useState(false); // Opening Razorpay or placing COD
+  const [confirmingOrder, setConfirmingOrder] = useState(false); // Calling POST /api/order after Razorpay pays
+  const [reconciling, setReconciling] = useState(false); // Checking payment status after refresh/error
   const [pendingPayment, setPendingPayment] = useState(initialPending);
   const [paymentNotice, setPaymentNotice] = useState(null);
   const [manualReviewMessage, setManualReviewMessage] = useState(null);
 
+  // Prevents double-clicks from triggering duplicate payment/order requests
   const actionLockRef = useRef(false);
 
   const normalizedCustomer = useMemo(
@@ -93,12 +149,27 @@ export default function Payment() {
     [formData],
   );
 
+  // --------------------------------------------------------------------------
+  // 2. SHARED PAYLOAD & NAVIGATION HELPERS
+  // --------------------------------------------------------------------------
+
+  /** Builds a consistent payload for /api/payment/create-order and /api/order. */
   const createOrderPayload = useCallback(
     (mode, extraPaymentData = {}) => ({
       customerDetails: normalizedCustomer,
       cartItems: cartItems.map((item) => ({
-        _id: String(item._id || item.productId?._id || item.productId || ""),
-        quantity: Number(item.quantity) || 1,
+        _id: String(
+          item._id ||
+            item.productId?._id ||
+            item.productId ||
+            item.product?._id ||
+            item.product ||
+            "",
+        ),
+        quantity: {
+          value: getItemQtyValue(item),
+          unit: getItemQtyUnit(item),
+        },
         source: item.source || "manual",
       })),
       totalAmount,
@@ -108,10 +179,15 @@ export default function Payment() {
     [normalizedCustomer, cartItems, totalAmount],
   );
 
+  /** Called ONLY after backend confirms the order. Cleans storage and navigates to /orderplaced. */
   const finalizeOrderSuccess = useCallback(
     async (
       message,
-      { orderId = null, mode = "cashOnDelivery", razorpayPaymentId = null } = {},
+      {
+        orderId = null,
+        mode = "cashOnDelivery",
+        razorpayPaymentId = null,
+      } = {},
     ) => {
       const placedSnapshot = {
         orderId,
@@ -136,6 +212,14 @@ export default function Payment() {
     [normalizedCustomer, cartItems, totalAmount, fetchCartItems, navigate],
   );
 
+  // --------------------------------------------------------------------------
+  // 3. REFRESH / PENDING PAYMENT RECONCILIATION (GET /api/payment/reconcile/:id)
+  // --------------------------------------------------------------------------
+
+  /**
+   * Asks the backend for the real status of a pending Razorpay order.
+   * Used automatically on page reload and when the user clicks "Check Payment Status".
+   */
   const reconcilePendingOrder = useCallback(
     async (razorpayOrderId, { silentIfPending = false } = {}) => {
       if (!razorpayOrderId) return;
@@ -187,11 +271,12 @@ export default function Payment() {
         }
       } catch (error) {
         if (error?.response?.status === 409) {
-          const msg = getApiErrorMessage(
-            error,
-            "Payment was captured, but fulfillment requires manual review.",
+          setManualReviewMessage(
+            getApiErrorMessage(
+              error,
+              "Payment was captured, but fulfillment requires manual review.",
+            ),
           );
-          setManualReviewMessage(msg);
           return;
         }
         if (error?.response?.status === 404) {
@@ -211,7 +296,7 @@ export default function Payment() {
     [finalizeOrderSuccess],
   );
 
-  // Guard missing checkout data and reconcile any pre-existing pending Razorpay order after page refresh
+  // Redirect back if checkout data is missing; otherwise recover any pending online payment
   useEffect(() => {
     if (!formData || cartItems.length === 0) {
       toast.error("Please select a delivery address and items first.");
@@ -236,6 +321,15 @@ export default function Payment() {
     return null;
   }
 
+  // --------------------------------------------------------------------------
+  // 4. ONLINE PAYMENT FLOW (Create Razorpay Order -> Pay -> Verify & Confirm)
+  // --------------------------------------------------------------------------
+
+  /**
+   * Step 2a (After Razorpay payment succeeds):
+   * Sends payment proof to POST /api/order for signature + Razorpay capture verification
+   * and stock deduction. Retries up to 3 times on transient network/5xx errors.
+   */
   const confirmPaidOrder = async (paymentProof, maxAttempts = 3) => {
     setConfirmingOrder(true);
     setPaymentNotice(null);
@@ -246,6 +340,7 @@ export default function Payment() {
         const res = await orderService.placeOrder(
           createOrderPayload("online", paymentProof),
         );
+
         if (res.status === 201 || res.status === 200) {
           setConfirmingOrder(false);
           await finalizeOrderSuccess("Payment successful! Order placed.", {
@@ -258,12 +353,13 @@ export default function Payment() {
           });
           return true;
         }
+
         lastError = new Error(res.data?.message || "Order save failed");
       } catch (err) {
         lastError = err;
         const status = err?.response?.status;
 
-        // Payment was captured, but stock ran out concurrently — flagged for manual review/refund
+        // 409 means Razorpay captured payment, but stock ran out concurrently
         if (status === 409) {
           const msg = getApiErrorMessage(
             err,
@@ -284,6 +380,7 @@ export default function Payment() {
       }
     }
 
+    // Save proof so user can click "Retry Confirming Order" without paying again
     const updatedPending = {
       razorpayOrderId: paymentProof.razorpayOrderId,
       proof: paymentProof,
@@ -305,39 +402,78 @@ export default function Payment() {
     return false;
   };
 
-  const placeCashOnDeliveryOrder = async () => {
-    if (actionLockRef.current) return;
-    actionLockRef.current = true;
-    setSubmitting(true);
-    setPaymentNotice(null);
+  /**
+   * Step 2b (When Razorpay fires "payment.failed"):
+   * Calls POST /api/order/payment-failed so the backend verifies actual status
+   * with Razorpay before marking the order failed.
+   */
+  const handleOnlinePaymentFailure = async (razorpayOrderId, resp) => {
+    setSubmitting(false);
+    actionLockRef.current = false;
+
+    const reason =
+      resp?.error?.description ||
+      resp?.error?.reason ||
+      "Payment attempt did not complete.";
 
     try {
-      const response = await orderService.placeOrder(
-        createOrderPayload("cashOnDelivery"),
-      );
-      if (response.status === 201 || response.status === 200) {
-        await finalizeOrderSuccess("Order placed! Pay on delivery.", {
-          orderId: response.data?.order?._id || null,
-          mode: "cashOnDelivery",
+      const result = await orderService.markPaymentFailed({
+        razorpayOrderId,
+        razorpayPaymentId: resp?.error?.metadata?.payment_id,
+        reason,
+      });
+
+      // Backend discovered Razorpay actually captured the payment -> recover order
+      if (result?.status === "paid" && result?.order) {
+        await finalizeOrderSuccess("Payment captured! Order placed.", {
+          orderId: result.order._id,
+          mode: "online",
+          razorpayPaymentId:
+            result.order?.paymentDetails?.razorpayPaymentId || null,
         });
-      } else {
-        toast.error("Failed to place order: " + response.data?.message);
+        return;
       }
-    } catch (err) {
-      console.error("COD order error:", err);
-      toast.error(
-        getApiErrorMessage(err, "Failed to place COD order. Please try again."),
-      );
-    } finally {
-      setSubmitting(false);
-      actionLockRef.current = false;
+
+      if (result?.verifiedFailure) {
+        writeSessionJson(PENDING_PAYMENT_KEY, null);
+        setPendingPayment(null);
+        setPaymentNotice({
+          type: "error",
+          title: "Payment Failed",
+          message: `${result.message || reason} No payment was captured for this attempt.`,
+        });
+        toast.error(result.message || reason);
+        return;
+      }
+
+      setPaymentNotice({
+        type: "warning",
+        title: "Payment Status Pending Verification",
+        message:
+          result?.message ||
+          "We are verifying your payment status with Razorpay. Click Check Payment Status before retrying.",
+      });
+    } catch (verifyErr) {
+      console.error("Failed to verify payment failure:", verifyErr);
+      setPaymentNotice({
+        type: "warning",
+        title: "Unable to Confirm Payment Outcome",
+        message:
+          "Payment did not complete cleanly and status could not be verified yet. Please click Check Payment Status before retrying.",
+      });
     }
   };
 
+  /**
+   * Step 1 (Online):
+   * Creates a Razorpay order + pending DB order (POST /api/payment/create-order),
+   * then opens the Razorpay Checkout popup.
+   */
   const startOnlinePayment = async () => {
     if (actionLockRef.current) return;
     actionLockRef.current = true;
 
+    // If payment already succeeded earlier and only order confirmation needs retry
     if (pendingPayment?.proof) {
       try {
         await confirmPaidOrder(pendingPayment.proof);
@@ -349,9 +485,9 @@ export default function Payment() {
 
     setSubmitting(true);
     setPaymentNotice(null);
+    const payload = createOrderPayload("online");
 
     try {
-      const payload = createOrderPayload("online");
       const razorpayOrder = await orderService.createRazorpayOrder({
         customerDetails: payload.customerDetails,
         cartItems: payload.cartItems,
@@ -371,14 +507,21 @@ export default function Payment() {
         );
       }
 
+      const razorpayKey = razorpayOrder.keyId || currentConfig.RAZORPAY_KEY_ID;
+      if (!razorpayKey) {
+        throw new Error(
+          "Razorpay key is missing in configuration. Please contact support.",
+        );
+      }
+
       const options = {
-        key: currentConfig.RAZORPAY_KEY_ID,
+        key: razorpayKey,
         amount: razorpayOrder.amount,
         currency: razorpayOrder.currency,
         name: "ListKaro",
         order_id: razorpayOrder.id,
         description: "Order Payment",
-        handler: async function (rzpResponse) {
+        handler: async (rzpResponse) => {
           setSubmitting(false);
           const proof = {
             razorpayOrderId: razorpayOrder.id,
@@ -386,8 +529,7 @@ export default function Payment() {
             razorpaySignature: rzpResponse.razorpay_signature,
           };
           writeSessionJson(PENDING_PAYMENT_KEY, {
-            razorpayOrderId: razorpayOrder.id,
-            orderId: razorpayOrder.orderId || null,
+            ...pendingRecord,
             proof,
           });
           await confirmPaidOrder(proof);
@@ -409,65 +551,19 @@ export default function Payment() {
       };
 
       const rzp = new window.Razorpay(options);
-      rzp.on("payment.failed", async (resp) => {
-        setSubmitting(false);
-        actionLockRef.current = false;
-        const reason =
-          resp?.error?.description ||
-          resp?.error?.reason ||
-          "Payment attempt did not complete.";
-
-        try {
-          const result = await orderService.markPaymentFailed({
-            razorpayOrderId: razorpayOrder.id,
-            razorpayPaymentId: resp?.error?.metadata?.payment_id,
-            reason,
-          });
-
-          if (result?.status === "paid" && result?.order) {
-            await finalizeOrderSuccess("Payment captured! Order placed.", {
-              orderId: result.order._id,
-              mode: "online",
-              razorpayPaymentId:
-                result.order?.paymentDetails?.razorpayPaymentId || null,
-            });
-            return;
-          }
-
-          if (result?.verifiedFailure) {
-            writeSessionJson(PENDING_PAYMENT_KEY, null);
-            setPendingPayment(null);
-            setPaymentNotice({
-              type: "error",
-              title: "Payment Failed",
-              message: `${result.message || reason} No payment was captured for this attempt.`,
-            });
-            toast.error(result.message || reason);
-            return;
-          }
-
-          setPaymentNotice({
-            type: "warning",
-            title: "Payment Status Pending Verification",
-            message:
-              result?.message ||
-              "We are verifying your payment status with Razorpay. Click Check Payment Status before retrying.",
-          });
-        } catch (verifyErr) {
-          console.error("Failed to verify payment failure:", verifyErr);
-          setPaymentNotice({
-            type: "warning",
-            title: "Unable to Confirm Payment Outcome",
-            message:
-              "Payment did not complete cleanly and status could not be verified yet. Please click Check Payment Status before retrying.",
-          });
-        }
-      });
+      rzp.on("payment.failed", (resp) =>
+        handleOnlinePaymentFailure(razorpayOrder.id, resp),
+      );
       rzp.open();
     } catch (error) {
       setSubmitting(false);
       actionLockRef.current = false;
-      console.error("Payment init error:", error);
+      console.error(
+        "Payment init error:",
+        error?.response?.data || error,
+        "Sent cartItems:",
+        payload.cartItems,
+      );
       const msg = getApiErrorMessage(
         error,
         "Failed to initiate payment. Please try again.",
@@ -481,6 +577,47 @@ export default function Payment() {
     }
   };
 
+  // --------------------------------------------------------------------------
+  // 5. CASH ON DELIVERY FLOW (POST /api/order directly, no Razorpay)
+  // --------------------------------------------------------------------------
+
+  /** Places a Cash on Delivery order directly via POST /api/order. */
+  const placeCashOnDeliveryOrder = async () => {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+    setSubmitting(true);
+    setPaymentNotice(null);
+    const payload = createOrderPayload("cashOnDelivery");
+
+    try {
+      const response = await orderService.placeOrder(payload);
+      if (response.status === 201 || response.status === 200) {
+        await finalizeOrderSuccess("Order placed! Pay on delivery.", {
+          orderId: response.data?.order?._id || null,
+          mode: "cashOnDelivery",
+        });
+      } else {
+        toast.error("Failed to place order: " + response.data?.message);
+      }
+    } catch (err) {
+      console.error(
+        "COD order error:",
+        err?.response?.data || err,
+        "Sent cartItems:",
+        payload.cartItems,
+      );
+      toast.error(
+        getApiErrorMessage(err, "Failed to place COD order. Please try again."),
+      );
+    } finally {
+      setSubmitting(false);
+      actionLockRef.current = false;
+    }
+  };
+
+  // --------------------------------------------------------------------------
+  // 6. PRIMARY BUTTON DISPATCHER & DERIVED UI VALUES
+  // --------------------------------------------------------------------------
   const handleConfirmAction = () => {
     if (paymentMode === "cashOnDelivery") {
       placeCashOnDeliveryOrder();
@@ -490,12 +627,15 @@ export default function Payment() {
   };
 
   const totalItemCount = cartItems.reduce(
-    (sum, item) => sum + (Number(item.quantity) || 1),
+    (sum, item) => sum + getItemQtyValue(item),
     0,
   );
 
   const isBusy = submitting || confirmingOrder || reconciling;
 
+  // --------------------------------------------------------------------------
+  // 7. RENDER UI
+  // --------------------------------------------------------------------------
   return (
     <div className="min-h-screen bg-[#070d19] text-white py-8 px-4">
       <div className="max-w-[1440px] mx-auto">
@@ -544,7 +684,7 @@ export default function Payment() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* LEFT: Address Strip + Payment Options */}
+          {/* LEFT: Address Strip + Banners + Payment Method Cards */}
           <div className="lg:col-span-8 space-y-6">
             {/* Delivery Address Summary */}
             <div className="bg-[#0b1426] border border-gray-800/80 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

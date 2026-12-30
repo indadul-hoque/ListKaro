@@ -16,23 +16,31 @@ import {
 
 const router = express.Router();
 
+router.get("/", getAllProducts);
+router.get("/search", searchProductsByKeyword);
 router.post(
-  "/createProduct",
+  "/",
   verifyToken,
   roleBasedAccess("admin"),
   memoryImageUpload.array("images"),
   createProduct,
 );
-router.get("/searchProductsByKeyword", searchProductsByKeyword);
-router.get("/getAllProducts", getAllProducts);
-router.get("/singleProduct/:id", getSingleProduct);
+router.get("/:id", getSingleProduct);
 router.put(
-  "/updateProduct/:id",
+  "/:id",
   verifyToken,
+  roleBasedAccess("admin"),
   memoryImageUpload.array("images"),
   updateProduct,
 );
-router.delete("/deleteProduct/:id", verifyToken, deleteProduct);
-router.post("/submitReview/:id", verifyToken, submitReview);
+router.patch(
+  "/:id",
+  verifyToken,
+  roleBasedAccess("admin"),
+  memoryImageUpload.array("images"),
+  updateProduct,
+);
+router.delete("/:id", verifyToken, roleBasedAccess("admin"), deleteProduct);
+router.post("/:id/reviews", verifyToken, submitReview);
 
 export default router;

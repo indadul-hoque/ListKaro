@@ -138,7 +138,12 @@ export default function ProductDetails() {
     );
   }
 
-  const isInStock = product.quantity?.value > 0;
+  const stockValue =
+    product.stock && typeof product.stock === "object"
+      ? Number(product.stock.value ?? 0)
+      : Number(product.stock ?? 0);
+  const unitInfo = product.sellingUnit || product.quantity;
+  const isInStock = stockValue > 0;
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8 md:py-12 text-white">
@@ -213,7 +218,7 @@ export default function ProductDetails() {
               <span>
                 Pack Configuration:{" "}
                 <strong>
-                  {product.quantity?.value} {product.quantity?.unit}
+                  {unitInfo?.value} {unitInfo?.unit}
                 </strong>
               </span>
             </div>
@@ -262,21 +267,21 @@ export default function ProductDetails() {
                 </button>
 
                 <div className="flex items-center gap-1 font-bold text-sm px-4 text-white">
-                  <span>{quantity * (product.quantity?.value || 1)}</span>
+                  <span>{quantity * (unitInfo?.value || 1)}</span>
                   <span className="text-slate-400 text-xs font-medium">
-                    {product.quantity?.unit || "units"}
+                    {unitInfo?.unit || "units"}
                   </span>
                 </div>
 
                 <button
                   onClick={() =>
                     setQuantity((q) =>
-                      Math.min(q + 1, Math.min(product.stock || 5, 5)),
+                      Math.min(q + 1, Math.min(stockValue || 5, 5)),
                     )
                   }
                   className="p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition"
                   disabled={
-                    !isInStock || quantity >= Math.min(product.stock || 5, 5)
+                    !isInStock || quantity >= Math.min(stockValue || 5, 5)
                   }
                 >
                   <Plus size={14} />
@@ -284,8 +289,8 @@ export default function ProductDetails() {
               </div>
 
               <span className="text-[10px] text-slate-500 mt-2 block text-center">
-                Purchase Limit: Max {Math.min(product.stock || 5, 5)}{" "}
-                {product.quantity?.unit || "units"}
+                Purchase Limit: Max {Math.min(stockValue || 5, 5)}{" "}
+                {unitInfo?.unit || "units"}
               </span>
             </div>
 

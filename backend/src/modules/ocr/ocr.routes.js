@@ -7,11 +7,11 @@ import { bulkUploadProducts } from "./bulkUpload.controller.js";
 const router = express.Router();
 
 router.post(
-  "/upload-ocr",
+  "/extract",
   verifyToken,
   diskOcrUpload.single("image"),
   extractProductDataFromImage,
 );
-router.post("/bulk-upload", verifyToken, bulkUploadProducts);
+router.post("/bulk-cart", verifyToken, bulkUploadProducts);
 
 export default router;

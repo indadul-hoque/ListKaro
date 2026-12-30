@@ -155,6 +155,49 @@ describe("order.helper - validateAndBuildOrderData", () => {
       }),
     ).rejects.toThrow("Price mismatch");
   });
+
+  it("saves quantity { value, unit } with user-selected value and unit while computing price accurately", async () => {
+    Product.find.mockResolvedValueOnce([
+      {
+        _id: VALID_PROD_ID,
+        name: "Paneer",
+        price: 120,
+        stock: 10,
+        category: "Dairy",
+        quantity: { value: 1, unit: "kg" },
+        image: [{ public_id: "p1", url: "https://example.com/paneer.jpg" }],
+      },
+    ]);
+
+    const built = await validateAndBuildOrderData({
+      customerDetails: validCustomer,
+      cartItems: [{ _id: VALID_PROD_ID, quantity: { value: 2, unit: "kg" } }],
+      totalAmount: 240,
+    });
+
+    expect(built.calculatedTotal).toBe(240);
+    expect(built.orderItemsArray).toEqual([
+      expect.objectContaining({
+        _id: VALID_PROD_ID,
+        name: "Paneer",
+        price: 120,
+        quantity: { value: 2, unit: "kg" },
+      }),
+    ]);
+    expect(built.orderItemsArray[0].packCount).toBeUndefined();
+  });
+
+  it("rejects invalid quantity unit sent from frontend", async () => {
+    await expect(
+      validateAndBuildOrderData({
+        customerDetails: validCustomer,
+        cartItems: [
+          { _id: VALID_PROD_ID, quantity: { value: 2, unit: "box" } },
+        ],
+        totalAmount: 240,
+      }),
+    ).rejects.toThrow("Invalid product quantity unit.");
+  });
 });
 
 describe("Order & Payment Controllers", () => {
@@ -371,8 +414,8 @@ describe("Order & Payment Controllers", () => {
     await placeOrder(req, res);
 
     expect(Product.findOneAndUpdate).toHaveBeenCalledWith(
-      { _id: VALID_PROD_ID, stock: { $gte: 2 } },
-      { $inc: { stock: -2 } },
+      { _id: VALID_PROD_ID, "stock.value": { $gte: 2 } },
+      { $inc: { "stock.value": -2 } },
       { new: true, session: mockSession },
     );
     expect(Cart.findOneAndUpdate).toHaveBeenCalledWith(
@@ -815,5 +858,65 @@ describe("Order & Payment Controllers", () => {
     expect(Buffer.isBuffer(sentBuffer)).toBe(true);
     expect(sentBuffer.toString("utf8", 0, 8)).toBe("%PDF-1.4");
     expect(sentBuffer.toString("utf8")).toContain("INV-2026-439011");
+  });
+
+  it("builds invoice and PDF with quantity value + unit", async () => {
+    const deliveredOrder = {
+      _id: VALID_PROD_ID,
+      userId: "user-1",
+      shipmentStatus: "delivered",
+      paymentMode: "cashOnDelivery",
+      paymentStatus: "pending",
+      customerDetails: validCustomer,
+      orderItems: [
+        {
+          _id: VALID_PROD_ID,
+          name: "Paneer",
+          category: "Dairy",
+          quantity: { value: 2, unit: "kg" },
+          price: 120,
+        },
+      ],
+      totalAmount: 240,
+      save: vi.fn().mockResolvedValueOnce(true),
+    };
+    Order.findOne.mockResolvedValueOnce(deliveredOrder);
+
+    const invoiceRes = createMockRes();
+    await getOrderInvoice(
+      { userId: "user-1", params: { orderId: VALID_PROD_ID } },
+      invoiceRes,
+    );
+
+    expect(invoiceRes.status).toHaveBeenCalledWith(200);
+    expect(invoiceRes.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: true,
+        invoice: expect.objectContaining({
+          totalAmount: 240,
+          items: [
+            expect.objectContaining({
+              name: "Paneer",
+              quantity: 2,
+              unit: "kg",
+              unitPrice: 120,
+              lineTotal: 240,
+            }),
+          ],
+        }),
+      }),
+    );
+
+    Order.findOne.mockResolvedValueOnce({
+      ...deliveredOrder,
+      invoice: invoiceRes.json.mock.calls[0][0].invoice,
+    });
+    const pdfRes = createMockRes();
+    await downloadOrderInvoice(
+      { userId: "user-1", params: { orderId: VALID_PROD_ID } },
+      pdfRes,
+    );
+    const sentBuffer = pdfRes.send.mock.calls[0][0];
+    expect(sentBuffer.toString("utf8")).toContain("2 kg");
   });
 });

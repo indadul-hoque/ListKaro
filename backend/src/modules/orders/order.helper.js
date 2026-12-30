@@ -8,6 +8,7 @@ import {
 } from "../../utils/withTransaction.js";
 import Order from "./order.model.js";
 import Product from "../products/product.model.js";
+import Category from "../category/category.model.js";
 import Cart from "../cart/cart.model.js";
 
 export class OrderHttpError extends Error {
@@ -169,13 +170,60 @@ export const inspectRazorpayOrderPayments = async ({
     (p) => p.status === "authorized" || p.status === "created",
   );
 
-  const latestFailedPayment = payments.find((p) => p.status === "failed") || null;
+  const latestFailedPayment =
+    payments.find((p) => p.status === "failed") || null;
 
   return {
     capturedPayment: capturedPayment || null,
     hasPendingAuthorization,
     latestFailedPayment,
   };
+};
+
+const ALLOWED_QUANTITY_UNITS = new Set(["kg", "g", "litre", "ml", "pcs"]);
+const QUANTITY_UNIT_ALIASES = {
+  gm: "g",
+  grams: "g",
+  gram: "g",
+  kilogram: "kg",
+  kilograms: "kg",
+  kgs: "kg",
+  l: "litre",
+  ltr: "litre",
+  litres: "litre",
+  liter: "litre",
+  liters: "litre",
+  millilitre: "ml",
+  milliliters: "ml",
+  pc: "pcs",
+  piece: "pcs",
+  pieces: "pcs",
+  unit: "pcs",
+  units: "pcs",
+};
+
+const normalizeQuantityUnit = (unit) => {
+  const normalized = String(unit ?? "")
+    .trim()
+    .toLowerCase();
+  if (!normalized) return "";
+  return QUANTITY_UNIT_ALIASES[normalized] || normalized;
+};
+
+const getOrderItemQuantityInfo = (item) => {
+  const isObj = item?.quantity && typeof item.quantity === "object";
+  const rawUnit =
+    isObj && typeof item.quantity.unit === "string" && item.quantity.unit
+      ? item.quantity.unit
+      : item?.unit || "pcs";
+  const normalizedUnit = normalizeQuantityUnit(rawUnit);
+  const unit = ALLOWED_QUANTITY_UNITS.has(normalizedUnit)
+    ? normalizedUnit
+    : "pcs";
+  const value = isObj
+    ? Number(item.quantity.value) || 1
+    : Number(item?.quantity) || 1;
+  return { value, unit };
 };
 
 /**
@@ -220,15 +268,25 @@ export const validateAndBuildOrderData = async ({
     const rawId =
       item._id || item.productId?._id || item.productId || item.product;
     const productId = rawId ? String(rawId).trim() : "";
-    const quantity = Number(item.quantity);
+    const isQtyObj = item.quantity && typeof item.quantity === "object";
+    const rawQty = isQtyObj ? item.quantity.value : item.quantity;
+    const quantity = Number(rawQty);
+    const requestedUnit = isQtyObj
+      ? normalizeQuantityUnit(item.quantity.unit)
+      : item.unit
+        ? normalizeQuantityUnit(item.unit)
+        : "";
 
-    if (
-      !productId ||
-      !mongoose.Types.ObjectId.isValid(productId) ||
-      !Number.isInteger(quantity) ||
-      quantity <= 0
-    ) {
-      throw new OrderHttpError(400, "Invalid product ID or quantity.");
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
+      throw new OrderHttpError(400, "Invalid product ID.");
+    }
+
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new OrderHttpError(400, "Invalid product quantity.");
+    }
+
+    if (requestedUnit && !ALLOWED_QUANTITY_UNITS.has(requestedUnit)) {
+      throw new OrderHttpError(400, "Invalid product quantity unit.");
     }
 
     const existing = aggregatedItemsMap.get(productId);
@@ -238,6 +296,7 @@ export const validateAndBuildOrderData = async ({
       aggregatedItemsMap.set(productId, {
         productId,
         quantity,
+        unit: requestedUnit || null,
         source: item.source || "manual",
       });
     }
@@ -247,6 +306,31 @@ export const validateAndBuildOrderData = async ({
   const opts = sessionOptions(session);
   const products = await Product.find({ _id: { $in: uniqueIds } }, null, opts);
   const productMap = new Map(products.map((p) => [String(p._id), p]));
+
+  const categoryIds = Array.from(
+    new Set(
+      products
+        .map((p) => p?.category)
+        .filter(
+          (cat) =>
+            cat &&
+            (cat instanceof mongoose.Types.ObjectId ||
+              (typeof cat === "string" && mongoose.Types.ObjectId.isValid(cat))),
+        )
+        .map((cat) => String(cat)),
+    ),
+  );
+  const categoryNameMap = new Map();
+  if (categoryIds.length > 0) {
+    const categoryDocs = await Category.find(
+      { _id: { $in: categoryIds } },
+      "name",
+      opts,
+    );
+    for (const doc of categoryDocs) {
+      categoryNameMap.set(String(doc._id), doc.name);
+    }
+  }
 
   let calculatedTotal = 0;
   const orderItemsArray = [];
@@ -258,12 +342,12 @@ export const validateAndBuildOrderData = async ({
       throw new OrderHttpError(404, `Product not found: ${entry.productId}`);
     }
 
-    const availableStock = Number(product.stock ?? 0);
+    const availableStock =
+      product.stock && typeof product.stock === "object"
+        ? Number(product.stock.value ?? 0)
+        : Number(product.stock ?? 0);
     if (availableStock < entry.quantity) {
-      throw new OrderHttpError(
-        400,
-        `Insufficient stock for: ${product.name}`,
-      );
+      throw new OrderHttpError(400, `Insufficient stock for: ${product.name}`);
     }
 
     calculatedTotal += Number(product.price) * entry.quantity;
@@ -274,13 +358,35 @@ export const validateAndBuildOrderData = async ({
           .map((img) => ({ public_id: img.public_id, url: img.url }))
       : [];
 
+    const dbUnit = normalizeQuantityUnit(
+      product.sellingUnit?.unit ?? product.quantity?.unit,
+    );
+    const unitName = ALLOWED_QUANTITY_UNITS.has(dbUnit)
+      ? dbUnit
+      : ALLOWED_QUANTITY_UNITS.has(entry.unit)
+        ? entry.unit
+        : "pcs";
+
+    const categoryName =
+      typeof product.category === "object" && product.category?.name
+        ? product.category.name
+        : product.category && categoryNameMap.has(String(product.category))
+          ? categoryNameMap.get(String(product.category))
+          : typeof product.category === "string" &&
+              !mongoose.Types.ObjectId.isValid(product.category)
+            ? product.category
+            : "Grocery";
+
     orderItemsArray.push({
       _id: product._id,
       name: product.name,
       price: product.price,
       image: safeImages,
-      category: product.category,
-      quantity: entry.quantity,
+      category: categoryName,
+      quantity: {
+        value: entry.quantity,
+        unit: unitName,
+      },
       source: entry.source,
     });
 
@@ -333,14 +439,15 @@ export const deductStockAndClearCart = async ({
     const qtyByProductId = new Map();
     for (const item of orderItemsArray) {
       const key = String(item._id);
+      const { value: itemQty } = getOrderItemQuantityInfo(item);
       const prev = qtyByProductId.get(key);
       if (prev) {
-        prev.quantity += Number(item.quantity);
+        prev.quantity += itemQty;
       } else {
         qtyByProductId.set(key, {
           _id: item._id,
           name: item.name,
-          quantity: Number(item.quantity),
+          quantity: itemQty,
         });
       }
     }
@@ -350,10 +457,10 @@ export const deductStockAndClearCart = async ({
       const updatedProduct = await Product.findOneAndUpdate(
         {
           _id: item._id,
-          stock: { $gte: item.quantity },
+          "stock.value": { $gte: item.quantity },
         },
         {
-          $inc: { stock: -item.quantity },
+          $inc: { "stock.value": -item.quantity },
         },
         { new: true, ...opts },
       );
@@ -363,7 +470,7 @@ export const deductStockAndClearCart = async ({
         if (!session) {
           for (const deducted of deductedItems) {
             await Product.findByIdAndUpdate(deducted._id, {
-              $inc: { stock: deducted.quantity },
+              $inc: { "stock.value": deducted.quantity },
             });
           }
         }
@@ -508,6 +615,7 @@ export const fulfillPaidOrder = async ({
         capturedAmountPaise: verifiedPayment.amountPaise,
         currency: verifiedPayment.currency,
       };
+      order.orderConfirmed = true;
       order.invoice = buildInvoiceReceipt(order);
 
       if (
@@ -611,6 +719,7 @@ export const createCodOrder = async ({
         capturedAmountPaise: null,
         currency: null,
       },
+      orderConfirmed: true,
       createdAt: new Date(),
     };
     orderDraft.invoice = buildInvoiceReceipt(orderDraft);
@@ -633,17 +742,19 @@ export const buildInvoiceReceipt = (order) => {
     .toUpperCase();
   const createdYear = new Date(order.createdAt || Date.now()).getFullYear();
   const invoiceNumber =
-    order.invoice?.invoiceNumber || `INV-${createdYear}-${idSuffix || "000000"}`;
+    order.invoice?.invoiceNumber ||
+    `INV-${createdYear}-${idSuffix || "000000"}`;
 
   const items = (order.orderItems || []).map((item) => {
-    const qty = Number(item.quantity) || 1;
+    const { value: qtyValue, unit } = getOrderItemQuantityInfo(item);
     const unitPrice = Number(item.price) || 0;
     return {
       name: item.name,
       category: item.category || "Grocery",
-      quantity: qty,
+      quantity: qtyValue,
+      unit,
       unitPrice,
-      lineTotal: Number((unitPrice * qty).toFixed(2)),
+      lineTotal: Number((unitPrice * qtyValue).toFixed(2)),
     };
   });
 
@@ -725,12 +836,7 @@ export const renderInvoicePdfBuffer = (invoice, orderId) => {
   addText(320, y, 9, invoice.customer?.name || "Customer");
   y -= 13;
   addText(48, y, 9, invoice.seller?.address || "Kolkata, WB 700001");
-  addText(
-    320,
-    y,
-    9,
-    `${String(invoice.customer?.address || "").slice(0, 42)}`,
-  );
+  addText(320, y, 9, `${String(invoice.customer?.address || "").slice(0, 42)}`);
   y -= 13;
   addText(48, y, 9, `GSTIN: ${invoice.seller?.gstin || "19AAACL1290F1Z2"}`);
   addText(
@@ -756,10 +862,16 @@ export const renderInvoicePdfBuffer = (invoice, orderId) => {
   const items = Array.isArray(invoice.items) ? invoice.items : [];
   for (let i = 0; i < items.length && y > 130; i += 1) {
     const item = items[i];
+    const qtyText =
+      item.quantity && typeof item.quantity === "object"
+        ? `${item.quantity.value ?? 1} ${item.quantity.unit || "pcs"}`
+        : item.unit
+          ? `${item.quantity || 1} ${item.unit}`
+          : String(item.quantity || 1);
     y -= 16;
     addText(48, y, 9, String(i + 1));
     addText(72, y, 9, String(item.name || "").slice(0, 40));
-    addText(320, y, 9, String(item.quantity || 1));
+    addText(320, y, 9, qtyText);
     addText(385, y, 9, `Rs. ${Number(item.unitPrice || 0).toFixed(2)}`);
     addText(485, y, 9, `Rs. ${Number(item.lineTotal || 0).toFixed(2)}`);
   }
@@ -789,7 +901,13 @@ export const renderInvoicePdfBuffer = (invoice, orderId) => {
     invoice.paymentMode === "online"
       ? "Online Payment (Razorpay)"
       : "Cash on Delivery (COD)";
-  addText(48, y, 9, `Payment Method: ${modeLabel} (${invoice.paymentStatus || "pending"})`, true);
+  addText(
+    48,
+    y,
+    9,
+    `Payment Method: ${modeLabel} (${invoice.paymentStatus || "pending"})`,
+    true,
+  );
   if (invoice.razorpayPaymentId) {
     y -= 14;
     addText(48, y, 9, `Razorpay Payment ID: ${invoice.razorpayPaymentId}`);
@@ -829,4 +947,3 @@ export const renderInvoicePdfBuffer = (invoice, orderId) => {
 
   return Buffer.from(pdf, "utf8");
 };
-

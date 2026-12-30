@@ -13,12 +13,10 @@ import {
 const router = express.Router();
 
 router.post("/", verifyToken, placeOrder);
-router.post("/place-order", verifyToken, placeOrder);
-router.post("/order", verifyToken, placeOrder);
+router.get("/", verifyToken, getAllOrders);
 router.post("/payment-failed", verifyToken, markPaymentFailed);
-router.put("/cancel-order/:orderId", verifyToken, cancleOrder);
-router.get("/get-all-orders", verifyToken, getAllOrders);
-router.get("/get-order-by-id/:orderId", verifyToken, getOrderById);
+router.get("/:orderId", verifyToken, getOrderById);
+router.patch("/:orderId/cancel", verifyToken, cancleOrder);
 router.get("/:orderId/invoice", verifyToken, getOrderInvoice);
 router.get("/:orderId/invoice/download", verifyToken, downloadOrderInvoice);
 

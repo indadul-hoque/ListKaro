@@ -9,7 +9,7 @@ export function setUnauthorizedHandler(handler) {
 }
 
 const SILENT_401_PATHS = [
-  "/auth/check-auth",
+  "/auth/me",
   "/auth/login",
   "/auth/signup",
   "/auth/verify-email",

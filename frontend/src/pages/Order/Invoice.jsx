@@ -217,7 +217,11 @@ export default function Invoice() {
                         )}
                       </td>
                       <td className="py-3 px-3 text-center font-semibold">
-                        {item.quantity}
+                        {typeof item.quantity === "object" && item.quantity
+                          ? `${item.quantity.value ?? 1} ${item.quantity.unit || "pcs"}`
+                          : item.unit
+                            ? `${item.quantity} ${item.unit}`
+                            : item.quantity}
                       </td>
                       <td className="py-3 px-3 text-right">
                         ₹{Number(item.unitPrice || 0).toFixed(2)}
