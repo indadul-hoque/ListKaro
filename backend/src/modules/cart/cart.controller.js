@@ -53,14 +53,27 @@ const formatCartProducts = async (products = []) => {
             ? rawCat
             : "Grocery";
 
+    const sellingUnit = getProductSellingUnit(prod);
+    const stockDetails =
+      prod?.stock && typeof prod.stock === "object"
+        ? {
+            value: Number(prod.stock.value ?? 0),
+            unit: prod.stock.unit || sellingUnit.unit || "pcs",
+          }
+        : {
+            value: Number(prod?.stock ?? 0),
+            unit: sellingUnit.unit || "pcs",
+          };
+
     return {
       _id: prod._id,
       name: prod.name,
       price: prod.price,
       image: prod.image,
       category: categoryName,
-      stock: getProductStockValue(prod),
-      unitQuantity: getProductSellingUnit(prod),
+      stock: stockDetails,
+      sellingUnit,
+      unitQuantity: sellingUnit,
       quantity: item.quantity,
       description: prod.description || "",
       source: item.source || "manual",

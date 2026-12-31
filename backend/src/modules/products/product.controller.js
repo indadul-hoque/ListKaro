@@ -6,20 +6,97 @@ import APIFeatures from "../../utils/apiFeatures.js";
 import AppError from "../../utils/appError.js";
 import asyncHandler from "../../middlewares/asyncHandler.js";
 
-const ALLOWED_UNITS = new Set(["kg", "g", "litre", "ml", "pcs"]);
+const ALLOWED_UNITS = new Set([
+  "kg",
+  "g",
+  "gram",
+  "litre",
+  "ml",
+  "pcs",
+  "pack",
+  "packet",
+  "pouch",
+  "bottle",
+  "box",
+  "jar",
+  "can",
+  "dozen",
+]);
+const UNIT_ALIASES = {
+  gm: "gram",
+  grams: "gram",
+  kilogram: "kg",
+  kilograms: "kg",
+  kgs: "kg",
+  l: "litre",
+  ltr: "litre",
+  liter: "litre",
+  liters: "litre",
+  litres: "litre",
+  millilitre: "ml",
+  milliliters: "ml",
+  pc: "pcs",
+  piece: "pcs",
+  pieces: "pcs",
+  unit: "pcs",
+  units: "pcs",
+  packs: "pack",
+  packets: "packet",
+  pouches: "pouch",
+  bottles: "bottle",
+  boxes: "box",
+  jars: "jar",
+  cans: "can",
+  dozens: "dozen",
+};
 
 const normalizeUnit = (rawUnit, fallback = "pcs") => {
-  const value = String(rawUnit ?? "")
+  const cleaned = String(rawUnit ?? "")
     .trim()
     .toLowerCase();
-  return ALLOWED_UNITS.has(value) ? value : fallback;
+  const mapped = UNIT_ALIASES[cleaned] || cleaned;
+  return ALLOWED_UNITS.has(mapped) ? mapped : fallback;
 };
 
 const extractUnitValue = (body, prefix) =>
-  body?.[prefix]?.value ?? body?.[`${prefix}.value`];
+  body?.[prefix]?.value ??
+  body?.[`${prefix}.value`] ??
+  body?.[`${prefix}[value]`];
 
 const extractUnitName = (body, prefix) =>
-  body?.[prefix]?.unit ?? body?.[`${prefix}.unit`];
+  body?.[prefix]?.unit ?? body?.[`${prefix}.unit`] ?? body?.[`${prefix}[unit]`];
+
+const parseBooleanInput = (value) => {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+  }
+  return null;
+};
+
+const uploadImagesToCloudinary = (files = []) =>
+  Promise.all(
+    files.map(
+      (file) =>
+        new Promise((resolve, reject) => {
+          cloudinary.uploader
+            .upload_stream({ resource_type: "image" }, (error, result) => {
+              if (error) {
+                console.error("Cloudinary upload error:", error);
+                reject(error);
+              } else {
+                resolve({
+                  public_id: result.public_id,
+                  url: result.secure_url,
+                });
+              }
+            })
+            .end(file.buffer);
+        }),
+    ),
+  );
 
 const resolveCategoryId = async (categoryInput) => {
   if (!categoryInput) return null;
@@ -55,7 +132,9 @@ const resolveCategoryId = async (categoryInput) => {
 const formatProductForResponse = (product, categoryNameMap = new Map()) => {
   if (!product) return product;
   const plain =
-    typeof product.toObject === "function" ? product.toObject() : { ...product };
+    typeof product.toObject === "function"
+      ? product.toObject()
+      : { ...product };
 
   const unitSource = plain.sellingUnit?.unit
     ? plain.sellingUnit
@@ -125,7 +204,8 @@ const hydrateProductsCategories = async (products = []) => {
           (cat) =>
             cat &&
             (cat instanceof mongoose.Types.ObjectId ||
-              (typeof cat === "string" && mongoose.Types.ObjectId.isValid(cat))),
+              (typeof cat === "string" &&
+                mongoose.Types.ObjectId.isValid(cat))),
         )
         .map((cat) => String(cat)),
     ),
@@ -147,7 +227,9 @@ const hydrateProductsCategories = async (products = []) => {
 export const createProduct = asyncHandler(async (req, res) => {
   try {
     if (!req.files || req.files.length === 0) {
-      return res.status(400).json({ success: false, message: "No image uploaded" });
+      return res
+        .status(400)
+        .json({ success: false, message: "No image uploaded" });
     }
 
     const { name, description, price, category, stock } = req.body;
@@ -158,8 +240,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       extractUnitName(req.body, "sellingUnit") ??
       extractUnitName(req.body, "quantity");
     const rawStockVal = extractUnitValue(req.body, "stock") ?? stock;
-    const rawStockUnit =
-      extractUnitName(req.body, "stock") ?? rawUnitName;
+    const rawStockUnit = extractUnitName(req.body, "stock") ?? rawUnitName;
 
     if (
       !name?.trim() ||
@@ -201,23 +282,7 @@ export const createProduct = asyncHandler(async (req, res) => {
       });
     }
 
-    const imageFiles = await Promise.all(
-      req.files.map(
-        (file) =>
-          new Promise((resolve, reject) => {
-            cloudinary.uploader
-              .upload_stream({ resource_type: "image" }, (error, result) => {
-                if (error) {
-                  console.error("Cloudinary upload error:", error);
-                  reject(error);
-                } else {
-                  resolve({ public_id: result.public_id, url: result.secure_url });
-                }
-              })
-              .end(file.buffer);
-          }),
-      ),
-    );
+    const imageFiles = await uploadImagesToCloudinary(req.files);
 
     const product = await Product.create({
       name,
@@ -272,8 +337,7 @@ export const searchProductsByKeyword = asyncHandler(async (req, res, next) => {
   });
 });
 
-const escapeRegex = (str) =>
-  String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const SORT_OPTIONS = {
   featured: { ratings: -1, noOfReviews: -1, createdAt: -1 },
@@ -303,14 +367,24 @@ export const getAllProducts = asyncHandler(async (req, res) => {
   const parsedMinPrice = Number(minPrice);
   const parsedMaxPrice = Number(maxPrice);
   if (
-    (minPrice !== undefined && minPrice !== "" && !Number.isNaN(parsedMinPrice)) ||
+    (minPrice !== undefined &&
+      minPrice !== "" &&
+      !Number.isNaN(parsedMinPrice)) ||
     (maxPrice !== undefined && maxPrice !== "" && !Number.isNaN(parsedMaxPrice))
   ) {
     preLookupMatch.price = {};
-    if (minPrice !== undefined && minPrice !== "" && !Number.isNaN(parsedMinPrice)) {
+    if (
+      minPrice !== undefined &&
+      minPrice !== "" &&
+      !Number.isNaN(parsedMinPrice)
+    ) {
       preLookupMatch.price.$gte = Math.max(0, parsedMinPrice);
     }
-    if (maxPrice !== undefined && maxPrice !== "" && !Number.isNaN(parsedMaxPrice)) {
+    if (
+      maxPrice !== undefined &&
+      maxPrice !== "" &&
+      !Number.isNaN(parsedMaxPrice)
+    ) {
       preLookupMatch.price.$lte = Math.max(0, parsedMaxPrice);
     }
   }
@@ -366,7 +440,9 @@ export const getAllProducts = asyncHandler(async (req, res) => {
   const sortCriteria = SORT_OPTIONS[sort] || SORT_OPTIONS.featured;
 
   const productItemsStages = [
-    ...(Object.keys(categoryMatch).length > 0 ? [{ $match: categoryMatch }] : []),
+    ...(Object.keys(categoryMatch).length > 0
+      ? [{ $match: categoryMatch }]
+      : []),
     { $sort: sortCriteria },
     ...(isPaginated
       ? [{ $skip: (currentPage - 1) * perPage }, { $limit: perPage }]
@@ -512,77 +588,241 @@ export const getAllProducts = asyncHandler(async (req, res) => {
   });
 });
 
+const parseJsonObject = (value) => {
+  if (value && typeof value === "object") return value;
+  if (typeof value === "string" && value.trim().startsWith("{")) {
+    try {
+      return JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+const readUnitPart = (body, keys, part) => {
+  for (const key of keys) {
+    const obj = parseJsonObject(body?.[key]);
+    const val =
+      obj?.[part] ?? body?.[`${key}.${part}`] ?? body?.[`${key}[${part}]`];
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return val;
+    }
+  }
+  return undefined;
+};
+
+const mergeUnitUpdate = (
+  body,
+  keys,
+  existingField,
+  fallbackUnit = "pcs",
+  allowScalar = false,
+) => {
+  const existingObj =
+    existingField && typeof existingField === "object"
+      ? existingField
+      : { value: Number(existingField ?? 0), unit: fallbackUnit };
+
+  let rawVal = readUnitPart(body, keys, "value");
+  if (
+    rawVal === undefined &&
+    allowScalar &&
+    typeof body?.[keys[0]] !== "object" &&
+    !String(body?.[keys[0]] ?? "").trim().startsWith("{") &&
+    String(body?.[keys[0]] ?? "").trim() !== ""
+  ) {
+    rawVal = body?.[keys[0]];
+  }
+  const rawUnit = readUnitPart(body, keys, "unit");
+
+  if (rawVal === undefined && rawUnit === undefined) return undefined;
+
+  const value =
+    rawVal !== undefined ? Number(rawVal) : Number(existingObj.value ?? 0);
+  const unit =
+    rawUnit !== undefined
+      ? normalizeUnit(rawUnit, "")
+      : normalizeUnit(existingObj.unit, fallbackUnit);
+
+  if (!Number.isFinite(value) || value < 0) {
+    throw new AppError(`Invalid ${keys[0]} value (${rawVal})`, 400);
+  }
+  if (!unit) {
+    throw new AppError(
+      `Invalid ${keys[0]} unit "${rawUnit}". Allowed: ${Array.from(ALLOWED_UNITS).join(", ")}`,
+      400,
+    );
+  }
+  return { value, unit };
+};
+
+const resolveUpdatedImages = async (req, existingImages = []) => {
+  if (Array.isArray(req.files) && req.files.length > 0) {
+    const uploaded = await uploadImagesToCloudinary(req.files);
+    const append =
+      String(req.body?.imageAction || "").toLowerCase() === "append";
+    return append ? [...existingImages, ...uploaded] : uploaded;
+  }
+  if (req.body?.image === undefined) return undefined;
+
+  const parsed =
+    typeof req.body.image === "string"
+      ? JSON.parse(req.body.image)
+      : req.body.image;
+  const valid = Array.isArray(parsed)
+    ? parsed
+        .filter((img) => img?.public_id && img?.url)
+        .map((img) => ({
+          public_id: String(img.public_id).trim(),
+          url: String(img.url).trim(),
+        }))
+    : [];
+
+  if (valid.length === 0) {
+    throw new AppError(
+      "Product image must be a non-empty array with public_id and url",
+      400,
+    );
+  }
+  return valid;
+};
+
+const buildProductUpdatePayload = async (
+  body = {},
+  existingProduct,
+  reqFiles,
+) => {
+  const updates = {};
+
+  // 1. Basic scalar fields (ignore blank strings from form-data)
+  if (body.name !== undefined && String(body.name).trim() !== "") {
+    updates.name = String(body.name).trim();
+  }
+  if (
+    body.description !== undefined &&
+    String(body.description).trim() !== ""
+  ) {
+    updates.description = String(body.description).trim();
+  }
+  if (body.price !== undefined && String(body.price).trim() !== "") {
+    updates.price = Number(body.price);
+  }
+
+  if (body.isActive !== undefined && String(body.isActive).trim() !== "") {
+    const isActive = parseBooleanInput(body.isActive);
+    if (isActive === null)
+      throw new AppError("isActive must be a boolean", 400);
+    updates.isActive = isActive;
+  }
+
+  // 2. Category (ObjectId or name)
+  if (body.category !== undefined && String(body.category).trim() !== "") {
+    const categoryId = await resolveCategoryId(body.category);
+    if (!categoryId) throw new AppError("Valid category is required", 400);
+    updates.category = categoryId;
+  }
+
+  // 3. Selling unit & stock (full or partial update)
+  const sellingUnit = mergeUnitUpdate(
+    body,
+    ["sellingUnit", "quantity"],
+    existingProduct.sellingUnit || existingProduct.quantity,
+  );
+  if (sellingUnit) {
+    if (sellingUnit.value <= 0) {
+      throw new AppError("sellingUnit value must be greater than 0", 400);
+    }
+    updates.sellingUnit = sellingUnit;
+  }
+
+  const stock = mergeUnitUpdate(
+    body,
+    ["stock"],
+    existingProduct.stock,
+    updates.sellingUnit?.unit || existingProduct.sellingUnit?.unit || "pcs",
+    true,
+  );
+  if (stock) updates.stock = stock;
+
+  // 4. Images (uploaded files or JSON array)
+  const images = await resolveUpdatedImages(
+    { body, files: reqFiles },
+    existingProduct.image,
+  );
+  if (images) updates.image = images;
+
+  return updates;
+};
+
 export const updateProduct = async (req, res, next) => {
   try {
-    const allowedFields = ["name", "description", "price", "isActive"];
-    const updatedFields = {};
-
-    for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
-        updatedFields[field] = req.body[field];
-      }
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
     }
 
-    if (req.body.category !== undefined) {
-      const resolvedCatId = await resolveCategoryId(req.body.category);
-      if (resolvedCatId) {
-        updatedFields.category = resolvedCatId;
-      }
-    }
-
-    const rawUnitVal =
-      extractUnitValue(req.body, "sellingUnit") ??
-      extractUnitValue(req.body, "quantity");
-    const rawUnitName =
-      extractUnitName(req.body, "sellingUnit") ??
-      extractUnitName(req.body, "quantity");
-    if (rawUnitVal !== undefined && rawUnitName) {
-      updatedFields.sellingUnit = {
-        value: Number(rawUnitVal),
-        unit: normalizeUnit(rawUnitName, "pcs"),
-      };
-    }
-
-    const rawStockVal = extractUnitValue(req.body, "stock") ?? req.body.stock;
-    const rawStockUnit =
-      extractUnitName(req.body, "stock") ??
-      updatedFields.sellingUnit?.unit ??
-      rawUnitName;
-    if (rawStockVal !== undefined && typeof rawStockVal !== "object") {
-      updatedFields.stock = {
-        value: Number(rawStockVal),
-        unit: normalizeUnit(rawStockUnit, "pcs"),
-      };
-    }
-
-    const updatedProduct = await Product.findByIdAndUpdate(
-      req.params.id,
-      updatedFields,
-      {
-        new: true,
-        runValidators: true,
-      },
-    ).lean();
-
-    if (!updatedProduct) {
+    const existingProduct = await Product.findById(req.params.id).lean();
+    if (!existingProduct) {
       return res.status(404).json({
         success: false,
         message: "Product not found",
       });
     }
 
-    const [formattedProduct] = await hydrateProductsCategories([updatedProduct]);
+    const body = req.body || {};
+    const updatePayload = await buildProductUpdatePayload(
+      body,
+      existingProduct,
+      req.files,
+    );
+
+    if (!updatePayload || Object.keys(updatePayload).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid fields provided for update",
+      });
+    }
+    const updatedProduct = await Product.findByIdAndUpdate(
+      req.params.id,
+      updatePayload,
+      { new: true, runValidators: true },
+    ).lean();
+    if (!updatedProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found after update",
+      });
+    }
+
+    const [formattedProduct] = await hydrateProductsCategories([
+      updatedProduct,
+    ]);
     res.status(200).json({
       success: true,
       message: "Product updated successfully",
       data: formattedProduct,
     });
   } catch (error) {
+    if (error instanceof AppError) {
+      return res.status(error.statusCode).json({
+        success: false,
+        message: error.message,
+      });
+    }
     if (error.name === "ValidationError") {
       const firstError = Object.values(error.errors)[0].message;
       return res.status(400).json({
         success: false,
         message: firstError,
+      });
+    }
+    if (error instanceof SyntaxError) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid JSON format in image field",
       });
     }
 

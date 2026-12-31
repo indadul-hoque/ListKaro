@@ -180,11 +180,25 @@ export const inspectRazorpayOrderPayments = async ({
   };
 };
 
-const ALLOWED_QUANTITY_UNITS = new Set(["kg", "g", "litre", "ml", "pcs"]);
+const ALLOWED_QUANTITY_UNITS = new Set([
+  "kg",
+  "g",
+  "gram",
+  "litre",
+  "ml",
+  "pcs",
+  "pack",
+  "packet",
+  "pouch",
+  "bottle",
+  "box",
+  "jar",
+  "can",
+  "dozen",
+]);
 const QUANTITY_UNIT_ALIASES = {
-  gm: "g",
-  grams: "g",
-  gram: "g",
+  gm: "gram",
+  grams: "gram",
   kilogram: "kg",
   kilograms: "kg",
   kgs: "kg",
@@ -200,6 +214,14 @@ const QUANTITY_UNIT_ALIASES = {
   pieces: "pcs",
   unit: "pcs",
   units: "pcs",
+  packs: "pack",
+  packets: "packet",
+  pouches: "pouch",
+  bottles: "bottle",
+  boxes: "box",
+  jars: "jar",
+  cans: "can",
+  dozens: "dozen",
 };
 
 const normalizeQuantityUnit = (unit) => {

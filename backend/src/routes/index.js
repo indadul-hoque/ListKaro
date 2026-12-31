@@ -10,6 +10,7 @@ import orderRoutes from "../modules/orders/order.routes.js";
 import orderEmailRoutes from "../modules/orders/orderEmail.routes.js";
 import cartRoutes from "../modules/cart/cart.routes.js";
 import addressRoutes from "../modules/addresses/address.routes.js";
+import categoryRoutes from "../modules/category/category.route.js";
 
 const router = Router();
 
@@ -23,5 +24,6 @@ router.use("/orders", orderRoutes);
 router.use("/order-emails", orderEmailRoutes);
 router.use("/cart", cartRoutes);
 router.use("/addresses", addressRoutes);
+router.use("/categories", categoryRoutes);
 
 export default router;

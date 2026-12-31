@@ -222,7 +222,7 @@ export default function OrderListing() {
                   </div>
                   <div>
                     <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-0.5">
-                      Total Valuation
+                      Total Amount
                     </p>
                     <span className="text-sm font-black text-gray-900 dark:text-white">
                       ₹{order.totalAmount}
@@ -253,9 +253,7 @@ export default function OrderListing() {
                           ? (item.quantity.value ?? 1)
                           : (item.quantity ?? 1),
                       );
-                      const qtyUnit = isQtyObj
-                        ? item.quantity.unit || ""
-                        : "";
+                      const qtyUnit = isQtyObj ? item.quantity.unit || "" : "";
                       const lineTotal = Number(item.price || 0) * qtyValue;
 
                       return (
@@ -286,7 +284,7 @@ export default function OrderListing() {
                               Qty: {qtyValue}
                               {qtyUnit ? ` ${qtyUnit}` : ""}
                               <span className="mx-1.5">•</span> Price: ₹
-                              {item.price}
+                              {item.price} / {qtyUnit}
                             </p>
                           </div>
                           <div className="text-right hidden sm:block">

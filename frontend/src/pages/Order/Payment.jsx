@@ -26,11 +26,25 @@ const CHECKOUT_STORAGE_KEY = "listkaro_checkout";
 const PENDING_PAYMENT_KEY = "listkaro_pending_payment";
 const LAST_ORDER_STORAGE_KEY = "listkaro_last_order";
 
-const ALLOWED_QUANTITY_UNITS = new Set(["kg", "g", "litre", "ml", "pcs"]);
+const ALLOWED_QUANTITY_UNITS = new Set([
+  "kg",
+  "g",
+  "gram",
+  "litre",
+  "ml",
+  "pcs",
+  "pack",
+  "packet",
+  "pouch",
+  "bottle",
+  "box",
+  "jar",
+  "can",
+  "dozen",
+]);
 const UNIT_ALIASES = {
-  gm: "g",
-  grams: "g",
-  gram: "g",
+  gm: "gram",
+  grams: "gram",
   kilogram: "kg",
   kilograms: "kg",
   kgs: "kg",
@@ -46,6 +60,14 @@ const UNIT_ALIASES = {
   pieces: "pcs",
   unit: "pcs",
   units: "pcs",
+  packs: "pack",
+  packets: "packet",
+  pouches: "pouch",
+  bottles: "bottle",
+  boxes: "box",
+  jars: "jar",
+  cans: "can",
+  dozens: "dozen",
 };
 
 const getItemQtyValue = (item) => {
@@ -59,6 +81,7 @@ const getItemQtyUnit = (item) => {
   const rawQty = item?.quantity;
   const rawUnit = String(
     (rawQty && typeof rawQty === "object" && rawQty.unit) ||
+      item?.sellingUnit?.unit ||
       item?.unitQuantity?.unit ||
       item?.unit ||
       "pcs",

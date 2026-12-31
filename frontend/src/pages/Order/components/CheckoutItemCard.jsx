@@ -3,8 +3,9 @@ import { Package } from "lucide-react";
 
 export default function CheckoutItemCard({ item }) {
   const imgUrl = item.image?.[0]?.url;
-  const packLabel = item.unitQuantity?.unit
-    ? `${item.unitQuantity.value > 1 ? `${item.unitQuantity.value} ` : ""}${item.unitQuantity.unit}`
+  const unitInfo = item.sellingUnit || item.unitQuantity;
+  const packLabel = unitInfo?.unit
+    ? `${unitInfo.value > 1 ? `${unitInfo.value} ` : ""}${unitInfo.unit}`
     : null;
   const unitPrice = Number(item.price || 0);
   const qty = Number(item.quantity || 1);

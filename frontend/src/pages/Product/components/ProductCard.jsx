@@ -36,6 +36,7 @@ export default function ProductCard({
   const [imgError, setImgError] = useState(false);
   const [mutating, setMutating] = useState(false);
 
+  console.log(product);
   const stock =
     product.stock && typeof product.stock === "object"
       ? Number(product.stock.value ?? 0)

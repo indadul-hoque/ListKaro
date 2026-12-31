@@ -192,7 +192,7 @@ describe("order.helper - validateAndBuildOrderData", () => {
       validateAndBuildOrderData({
         customerDetails: validCustomer,
         cartItems: [
-          { _id: VALID_PROD_ID, quantity: { value: 2, unit: "box" } },
+          { _id: VALID_PROD_ID, quantity: { value: 2, unit: "invalid_unit" } },
         ],
         totalAmount: 240,
       }),
