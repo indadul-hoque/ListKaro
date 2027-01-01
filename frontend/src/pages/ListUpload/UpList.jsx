@@ -90,25 +90,25 @@ function UpList() {
   };
 
   const extractItems = (lines) => {
-    const pattern = /^(.*)\s+(\d+(?:\.\d+)?\s*(?:kg|gm|g|ml|litre|l|pcs)?)$/i;
+    const extractedItems = [];
 
-    return lines.map((line) => {
-      const match = line.match(pattern);
-      if (match) {
-        return {
-          name: match[1].trim().toLowerCase(),
-          quantity: match[2].trim(),
-        };
-      } else {
-        const words = line.trim().split(" ");
-        const name = words.slice(0, -1).join(" ");
-        const quantity = words.slice(-1).join("");
-        return {
-          name: name.toLowerCase(),
-          quantity,
-        };
+    for (let index = 0; index < lines.length; index += 2) {
+      const productName = lines[index]?.trim();
+
+      const productQuantity = lines[index + 1]?.trim().replace(/\.$/, "");
+
+      // Skip incomplete product entries
+      if (!productName || !productQuantity) {
+        continue;
       }
-    });
+
+      extractedItems.push({
+        name: productName,
+        quantity: productQuantity,
+      });
+    }
+
+    return extractedItems;
   };
 
   const handleChange = (index, field, value) => {
@@ -188,7 +188,7 @@ function UpList() {
       {/* Split Content layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Upload Panel Card */}
-        <div className="lg:col-span-5 rounded-2xl border border-gray-200/60 dark:border-white/10 p-6 shadow-sm shadow-gray-100 dark:shadow-none flex flex-col justify-between min-h-[460px]">
+        <div className="lg:col-span-4 rounded-2xl border border-gray-200/60 dark:border-white/10 p-6 shadow-sm shadow-gray-100 dark:shadow-none flex flex-col justify-between min-h-[460px]">
           <div>
             <h3 className="text-base font-bold text-gray-800 dark:text-gray-200 mb-4 flex items-center gap-2">
               <FileText size={18} className="text-[#00b074]" /> Smart Image
@@ -245,7 +245,7 @@ function UpList() {
 
           <button
             onClick={upload}
-            className="mt-6 w-full h-11 bg-[#00b074] text-white rounded-xl text-sm font-bold shadow-[0_4px_12px_rgba(0,176,116,0.15)] dark:shadow-[0_0_15px_rgba(0,176,116,0.2)] disabled:opacity-50 transition-all flex items-center justify-center gap-2"
+            className="mt-6 w-full h-11 bg-blue-600/90 hover:bg-blue-600 text-white rounded-xl text-sm font-bold shadow-[0_4px_12px_rgba(0,176,116,0.15)] dark:shadow-[0_0_15px_rgba(0,176,116,0.2)] disabled:opacity-50 transition-all flex items-center justify-center gap-2"
             disabled={isOcrLoading}
           >
             {isOcrLoading ? (
@@ -269,7 +269,7 @@ function UpList() {
         </div>
 
         {/* Manual Item Form Panel Card */}
-        <div className="lg:col-span-6 rounded-2xl border border-gray-200/60 dark:border-white/10 p-6 shadow-sm shadow-gray-100 dark:shadow-none min-h-[460px] flex flex-col justify-between">
+        <div className="lg:col-span-7 rounded-2xl border border-gray-200/60 dark:border-white/10 p-6 shadow-sm shadow-gray-100 dark:shadow-none min-h-[460px] flex flex-col justify-between">
           <div>
             <h3 className="text-base font-bold text-gray-800 dark:text-gray-200 mb-4 flex items-center gap-2">
               <ShoppingCart size={18} className="text-blue-500" /> Verify &
@@ -283,28 +283,44 @@ function UpList() {
               {productInputs.map((product, index) => (
                 <div
                   key={index}
-                  className="flex items-center gap-2 group animate-fadeIn"
+                  className="flex flex-col sm:flex-row sm:items-end gap-3 group animate-fadeIn"
                 >
-                  <input
-                    type="text"
-                    className="flex-[2] h-11 bg-transparent border border-gray-200/80 dark:border-white/10 rounded-xl px-4 text-sm font-semibold text-gray-800 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-emerald-500 transition-colors"
-                    placeholder="Product Name (e.g. Eggs, Milk)"
-                    value={product.name}
-                    onChange={(e) =>
-                      handleChange(index, "name", e.target.value)
-                    }
-                    required
-                  />
-                  <input
-                    type="text"
-                    className="flex-1 h-11 bg-transparent border border-gray-200/80 dark:border-white/10 rounded-xl px-4 text-sm font-semibold text-gray-800 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-emerald-500 transition-colors"
-                    placeholder="Qty (e.g. 2kg, 1l)"
-                    value={product.quantity}
-                    onChange={(e) =>
-                      handleChange(index, "quantity", e.target.value)
-                    }
-                    required
-                  />
+                  {/* Product Name */}
+                  <div className="flex-[2] w-full">
+                    <label className="block mb-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Product Name
+                    </label>
+
+                    <input
+                      type="text"
+                      className="w-full h-11 bg-transparent border border-gray-200/80 dark:border-white/10 rounded-xl px-4 text-sm font-semibold text-gray-800 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-emerald-500 transition-colors"
+                      placeholder="e.g. Eggs, Milk"
+                      value={product.name}
+                      onChange={(e) =>
+                        handleChange(index, "name", e.target.value)
+                      }
+                      required
+                    />
+                  </div>
+
+                  {/* Quantity */}
+                  <div className="flex-1 w-full">
+                    <label className="block mb-1.5 text-xs font-semibold text-gray-600 dark:text-gray-300">
+                      Quantity
+                    </label>
+
+                    <input
+                      type="text"
+                      className="w-full h-11 bg-transparent border border-gray-200/80 dark:border-white/10 rounded-xl px-4 text-sm font-semibold text-gray-800 dark:text-white placeholder:text-gray-400 focus:outline-none focus:border-emerald-500 transition-colors"
+                      placeholder="e.g. 2kg, 1l"
+                      value={product.quantity}
+                      onChange={(e) =>
+                        handleChange(index, "quantity", e.target.value)
+                      }
+                      required
+                    />
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => removeProductField(index)}

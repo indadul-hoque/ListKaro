@@ -4,8 +4,7 @@ import { env } from "../../config/env.js";
 import Products from "../products/product.model.js";
 import Cart from "../cart/cart.model.js";
 
-const escapeRegex = (str) =>
-  String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const extractProductDataFromImage = async (req, res) => {
   const imagePath = req.file?.path;
@@ -23,6 +22,7 @@ export const extractProductDataFromImage = async (req, res) => {
     };
 
     const response = await axios.post(ocrUrl, imageData, { headers });
+
     const operationLocation = response.headers["operation-location"];
 
     let result;

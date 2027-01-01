@@ -9,6 +9,7 @@ export default function CheckoutItemCard({ item }) {
     : null;
   const unitPrice = Number(item.price || 0);
   const qty = Number(item.quantity || 1);
+  const unit = item.sellingUnit?.unit || item.unitQuantity?.unit;
   const lineTotal = unitPrice * qty;
 
   return (
@@ -48,15 +49,12 @@ export default function CheckoutItemCard({ item }) {
           )}
         </div>
 
-        {item.description && (
-          <p className="text-[11px] text-gray-400 line-clamp-1 mt-1 mb-0">
-            {item.description}
-          </p>
-        )}
-
         <div className="flex items-center justify-between text-[11px] text-gray-400 mt-1.5">
           <span>
-            Qty: <strong className="text-gray-200">{qty}</strong>
+            Qty:{" "}
+            <strong className="text-gray-200">
+              {qty} ({unit})
+            </strong>
           </span>
           <span>₹{unitPrice.toFixed(2)} each</span>
         </div>

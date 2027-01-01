@@ -1,24 +1,20 @@
-import React, { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-
-const CATEGORIES = [
-  { name: "Fruits", img: "/images/fruits.jpg", link: "/products?category=fruits" },
-  { name: "Vegetables", img: "/images/vege.jpg", link: "/products?category=vegetables" },
-  { name: "Dairy", img: "/images/c3.jpg", link: "/products?category=dairy" },
-  { name: "Meat", img: "/images/meat.jpg", link: "/products?category=meat" },
-  { name: "Snacks", img: "/images/snacks.jpg", link: "/products?category=snacks" },
-  { name: "Drinks", img: "/images/drink.jpg", link: "/products?category=beverages" },
-  { name: "Frozen", img: "/images/frozen.jpg", link: "/products?category=frozen" },
-  { name: "Sweets", img: "/images/sweet.jpg", link: "/products?category=sweets" },
-  { name: "Canned", img: "/images/canned.jpg", link: "/products?category=canned" },
-  { name: "Bakery", img: "/images/cake.jpg", link: "/products?category=bakery" },
-  { name: "Rice & Grains", img: "/images/rice.jpg", link: "/products?category=rice" },
-  { name: "Biscuits", img: "/images/biscuit.jpg", link: "/products?category=biscuits" },
-];
+import { ChevronLeft, ChevronRight, LayoutGrid, RefreshCw } from "lucide-react";
+import { useCategoryStore } from "../../store";
 
 export default function CategoriesSection() {
   const categoryScrollRef = useRef(null);
+  const [failedImages, setFailedImages] = useState({});
+
+  const { categories, loading, error, hasFetched, fetchCategories } =
+    useCategoryStore();
+
+  useEffect(() => {
+    if (!hasFetched) {
+      fetchCategories();
+    }
+  }, [hasFetched, fetchCategories]);
 
   const scrollCategories = (direction) => {
     if (categoryScrollRef.current) {
@@ -27,6 +23,10 @@ export default function CategoriesSection() {
         behavior: "smooth",
       });
     }
+  };
+
+  const handleImageError = (id) => {
+    setFailedImages((prev) => ({ ...prev, [id]: true }));
   };
 
   return (
@@ -44,6 +44,7 @@ export default function CategoriesSection() {
           </div>
           <div className="flex gap-2">
             <button
+              type="button"
               onClick={() => scrollCategories("left")}
               className="p-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer transform-gpu"
               aria-label="Scroll left"
@@ -51,6 +52,7 @@ export default function CategoriesSection() {
               <ChevronLeft size={18} />
             </button>
             <button
+              type="button"
               onClick={() => scrollCategories("right")}
               className="p-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white shadow-md active:scale-95 transition-transform duration-150 ease-out cursor-pointer transform-gpu"
               aria-label="Scroll right"
@@ -60,36 +62,79 @@ export default function CategoriesSection() {
           </div>
         </div>
 
-        {/* Optimized Horizontal Scroll Grid */}
-        <div
-          className="flex gap-5 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory transform-gpu"
-          ref={categoryScrollRef}
-          style={{
-            scrollbarWidth: "none",
-            msOverflowStyle: "none",
-            WebkitOverflowScrolling: "touch",
-          }}
-        >
-          {CATEGORIES.map((cat, idx) => (
-            <Link
-              to={cat.link}
-              key={idx}
-              className="flex-none w-36 sm:w-44 bg-[#061b2e] rounded-2xl p-3 border border-slate-800/60 text-center shadow-sm group hover:border-cyan-500/40 transition-all duration-200 ease-out snap-start transform-gpu backface-hidden"
-            >
-              <div className="aspect-square rounded-xl bg-slate-950 overflow-hidden mb-3 transform-gpu">
-                <img
-                  src={cat.img}
-                  alt={cat.name}
-                  loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out transform-gpu will-change-transform"
-                />
+        {/* Categories Content */}
+        {loading && categories.length === 0 ? (
+          <div className="flex gap-5 overflow-x-auto pb-4 scrollbar-none">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="flex-none w-36 sm:w-44 bg-[#061b2e] rounded-2xl p-3 border border-slate-800/60 animate-pulse"
+              >
+                <div className="aspect-square rounded-xl bg-slate-900 mb-3" />
+                <div className="h-3.5 w-2/3 mx-auto rounded bg-slate-800" />
               </div>
-              <span className="font-bold text-slate-200 text-xs sm:text-sm group-hover:text-cyan-400 transition-colors duration-200 block truncate">
-                {cat.name}
-              </span>
-            </Link>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : error && categories.length === 0 ? (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl bg-[#061b2e] border border-slate-800/60 p-5 text-sm text-slate-300">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => fetchCategories()}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 font-semibold text-xs transition cursor-pointer"
+            >
+              <RefreshCw size={14} />
+              Retry
+            </button>
+          </div>
+        ) : categories.length === 0 ? (
+          <div className="rounded-2xl bg-[#061b2e] border border-slate-800/60 p-6 text-center text-sm text-slate-400">
+            No categories available yet.
+          </div>
+        ) : (
+          <div
+            className="flex gap-5 overflow-x-auto pb-4 scrollbar-none snap-x snap-mandatory transform-gpu"
+            ref={categoryScrollRef}
+            style={{
+              scrollbarWidth: "none",
+              msOverflowStyle: "none",
+              WebkitOverflowScrolling: "touch",
+            }}
+          >
+            {categories.map((cat) => {
+              const catKey = cat._id || cat.slug || cat.name;
+              const imgUrl = !failedImages[catKey] ? cat.image?.url : null;
+
+              return (
+                <Link
+                  to={`/products?category=${encodeURIComponent(cat.name)}`}
+                  key={catKey}
+                  className="flex-none w-36 sm:w-44 bg-[#061b2e] rounded-2xl p-3 border border-slate-800/60 text-center shadow-sm group hover:border-cyan-500/40 transition-all duration-200 ease-out snap-start transform-gpu backface-hidden"
+                >
+                  <div className="aspect-square rounded-xl bg-slate-950 overflow-hidden mb-3 flex items-center justify-center transform-gpu">
+                    {imgUrl ? (
+                      <img
+                        src={imgUrl}
+                        alt={cat.name}
+                        loading="lazy"
+                        onError={() => handleImageError(catKey)}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out transform-gpu will-change-transform"
+                      />
+                    ) : (
+                      <LayoutGrid
+                        size={32}
+                        className="text-cyan-500/60 group-hover:text-cyan-400 transition-colors"
+                      />
+                    )}
+                  </div>
+                  <span className="font-bold text-slate-200 text-xs sm:text-sm group-hover:text-cyan-400 transition-colors duration-200 block truncate capitalize">
+                    {cat.name}
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );
